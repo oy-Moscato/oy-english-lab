@@ -1,8 +1,8 @@
-# vinext-starter
+# Oy English Lab
 
-A clean full-stack starter running on
-[vinext](https://github.com/cloudflare/vinext), with optional Cloudflare D1 and
-Drizzle support.
+A bilingual English learning workspace for Chinese-native learners. The P1
+loop keeps English as the target while using Chinese as progressive scaffolding:
+understand, produce, speak, and reflect.
 
 ## Prerequisites
 
@@ -19,16 +19,32 @@ This starter does not use `wrangler.jsonc`.
 
 Scripts that need writable project-scoped home, npm, XDG, and temporary paths use `scripts/sites-env.sh`. The `dev` and `start` scripts honor the caller's runtime environment and keep Wrangler logs inside the checkout. The generated `.sites-runtime/` directory is disposable and ignored by Git.
 
-## Included Shape
+## P1 capabilities
+
+- Recognition review: English → Chinese meaning, definition, examples, and usage
+- Production review: Chinese intent → English output before answer reveal
+- Words and phrases/chunks in one user-scoped vocabulary library
+- Chinese-native transfer notes for literal translation and natural usage
+- Scenario speaking prompts with typed attempts, reference answers, optional TTS,
+  reflection, and self-rated difficulty
+- Per-user scaffold preference: 中文辅助较多 / 双语 / English-first
+- D1-backed review events, separate mastery stages, speaking sessions,
+  reflections, and vocabulary CRUD
+
+The server derives `userKey` from the authenticated ChatGPT user header. The
+client never supplies an owner key. Signed-out visitors can inspect the
+starter learning content, but writes are rejected until sign-in.
+
+## Project shape
 
 - edit site code under `app/`
-- `app/chatgpt-auth.ts` provides optional dispatch-owned ChatGPT sign-in helpers
-- `.openai/hosting.json` declares optional Sites D1 and R2 bindings
-- `vite.config.ts` simulates declared bindings for local development
-- `db/index.ts` reads the D1 binding from the Cloudflare Worker environment
-- `db/schema.ts` starts intentionally empty
-- `examples/d1/` contains an optional D1 example surface
-- `drizzle.config.ts` supports local migration generation when needed
+- `app/chatgpt-auth.ts` provides dispatch-owned ChatGPT sign-in helpers
+- `.openai/hosting.json` declares the logical `DB` D1 binding
+- `db/schema.ts` contains the additive Drizzle schema
+- `db/index.ts` initializes local/hosted D1 tables idempotently
+- `drizzle/0000_glamorous_captain_america.sql` is the checked-in migration
+- `lib/review-scheduling.ts` contains isolated recognition/production scheduling
+- `app/content/speaking-prompts.ts` contains curated speaking prompts
 
 ## Workspace Auth Headers
 

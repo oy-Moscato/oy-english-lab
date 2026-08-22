@@ -1,727 +1,396 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
+
+type ReviewMode = "recognition" | "production";
+type ReviewRating = "again" | "hard" | "good" | "easy";
+type ScaffoldMode = "zh-heavy" | "bilingual" | "english-first";
 
 type VocabularyItem = {
   id: string;
+  itemType: "word" | "phrase";
   word: string;
   phonetic: string;
-  meaning: string;
+  meaning: string | null;
+  meaningZh: string;
+  definitionEn: string;
   example: string;
+  exampleZh: string;
   partOfSpeech: string;
+  usageNoteZh: string;
+  cnPitfallZh: string | null;
+  pronunciationTipZh: string | null;
+  collocations: string[];
   notes: string;
-  reviewStage: number;
-  nextReviewAt: string;
-  createdAt: string;
-  updatedAt: string;
-  archivedAt: string | null;
+  recognitionStage: number;
+  recognitionNextReviewAt: string;
+  productionStage: number;
+  productionNextReviewAt: string;
 };
 
-type SpeakingSession = {
+type Metrics = {
+  recognitionDue: number | null;
+  productionDue: number | null;
+  reviewedToday: number | null;
+  speakingComplete: boolean;
+  reflectionComplete: boolean;
+  activityDays: string[];
+};
+
+type DashboardData = {
+  authenticated: boolean;
+  user: { displayName: string; email: string } | null;
+  preferences: { scaffoldMode: ScaffoldMode; speechLocale: string };
+  items: VocabularyItem[];
+  metrics: Metrics;
+};
+
+type SpeakingPrompt = {
   id: string;
-  sessionDate: string;
-  prompt: string;
-  reflection: string;
-  completedAt: string | null;
-  updatedAt: string;
+  scenarioZh: string;
+  taskZh: string;
+  targetEnglish: string;
+  referenceAnswer: string;
+  alternativeAnswers: string[];
+  usageNoteZh: string;
+  commonMistakeZh?: string;
 };
 
-type DailyNote = {
-  id: string;
-  noteDate: string;
-  content: string;
-  updatedAt: string;
+type SpeakingData = {
+  authenticated: boolean;
+  prompt: SpeakingPrompt;
+  completedToday?: boolean;
 };
 
-type DashboardSnapshot = {
-  user: { displayName: string; email: string };
-  timezone: string;
-  today: string;
-  vocabulary: VocabularyItem[];
-  speaking: SpeakingSession | null;
-  note: DailyNote | null;
-  stats: {
-    totalVocabulary: number;
-    dueCount: number;
-    reviewedToday: number;
-    speakingCompleted: boolean;
-    noteCompleted: boolean;
-    completedBlocks: number;
-    progressPercent: number;
-  };
+const emptyMetrics: Metrics = {
+  recognitionDue: null,
+  productionDue: null,
+  reviewedToday: null,
+  speakingComplete: false,
+  reflectionComplete: false,
+  activityDays: [],
 };
 
-type VocabularyForm = {
-  word: string;
-  phonetic: string;
-  meaning: string;
-  example: string;
-  partOfSpeech: string;
-  notes: string;
-};
-
-type Rating = "again" | "hard" | "good" | "easy";
-type Status = "idle" | "saving" | "saved" | "error";
-
-const EMPTY_FORM: VocabularyForm = {
-  word: "",
-  phonetic: "",
-  meaning: "",
-  example: "",
-  partOfSpeech: "word",
-  notes: "",
-};
-
-const phrases = [
-  {
-    phrase: "I’m still finding my feet, but I’m getting there.",
-    meaning: "我还在适应，不过我正在慢慢上手。",
-    note: "A natural way to describe progress in a new situation.",
-  },
-  {
-    phrase: "Let me think that through for a second.",
-    meaning: "让我想一下这件事。",
-    note: "A calm, useful pause when you want more time to answer.",
-  },
-  {
-    phrase: "That’s a fair point — I hadn’t considered it that way.",
-    meaning: "这个观点很有道理——我之前没从这个角度想过。",
-    note: "A thoughtful way to acknowledge another perspective.",
-  },
-];
+const EMPTY_ITEMS: VocabularyItem[] = [];
 
 const navItems = [
-  { label: "Today", icon: "⌂", target: "dashboard" },
-  { label: "Vocabulary", icon: "Aa", target: "vocabulary" },
-  { label: "Review", icon: "◒", target: "review" },
-  { label: "Speaking", icon: "◌", target: "speaking" },
-  { label: "Notes", icon: "▤", target: "notes" },
+  { label: "今日 Today", target: "today", icon: "⌂" },
+  { label: "词库 Vocabulary", target: "vocabulary", icon: "◈" },
+  { label: "双向复习 Review", target: "review", icon: "◒" },
+  { label: "开口 Speaking", target: "speaking", icon: "◌" },
+  { label: "笔记 Notes", target: "notes", icon: "▤" },
 ];
 
-class ApiRequestError extends Error {
-  status: number;
-
-  constructor(message: string, status: number) {
-    super(message);
-    this.status = status;
-  }
-}
-
-async function requestJson<T>(
-  path: string,
-  timezone: string,
-  options: RequestInit = {},
-): Promise<T> {
-  const headers = new Headers(options.headers);
-  headers.set("x-user-timezone", timezone);
-  if (options.body && !headers.has("content-type")) {
-    headers.set("content-type", "application/json");
-  }
-
-  const response = await fetch(path, { ...options, headers });
-  const raw = await response.text();
-  let payload: unknown = {};
-  if (raw) {
-    try {
-      payload = JSON.parse(raw) as unknown;
-    } catch {
-      payload = {};
-    }
-  }
-
-  if (!response.ok) {
-    const message =
-      typeof payload === "object" && payload !== null && "error" in payload &&
-      typeof payload.error === "string"
-        ? payload.error
-        : "The request could not be completed.";
-    throw new ApiRequestError(message, response.status);
-  }
-
-  return payload as T;
-}
+const scaffoldOptions: Array<{ value: ScaffoldMode; label: string; short: string; description: string }> = [
+  { value: "zh-heavy", label: "中文辅助较多", short: "中文多", description: "先用中文抓住重点，再回到英语。" },
+  { value: "bilingual", label: "双语", short: "双语", description: "中文提示和英语输入保持平衡。" },
+  { value: "english-first", label: "English-first", short: "English", description: "尽量先用英语理解，必要时再看中文。" },
+];
 
 function getGreeting(hour: number) {
-  if (hour < 12) return "Good morning";
-  if (hour < 18) return "Good afternoon";
-  return "Good evening";
+  if (hour < 12) return "早上好";
+  if (hour < 18) return "下午好";
+  return "晚上好";
 }
 
-function formatDateLabel(dateKey: string) {
-  return new Intl.DateTimeFormat("en-US", {
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-    year: "numeric",
-  })
-    .format(new Date(`${dateKey}T12:00:00`))
-    .toUpperCase();
+function isDue(item: VocabularyItem, mode: ReviewMode) {
+  const next = mode === "recognition" ? item.recognitionNextReviewAt : item.productionNextReviewAt;
+  return next <= new Date().toISOString();
 }
 
-function formatDueDate(value: string, now: number) {
-  const date = new Date(value);
-  if (date.getTime() <= now) return "Due now";
-  return `Due ${new Intl.DateTimeFormat("en-US", {
-    month: "short",
-    day: "numeric",
-  }).format(date)}`;
+function signInPath() {
+  return "/signin-with-chatgpt?return_to=%2F";
 }
 
-function initials(value: string) {
-  const parts = value.trim().split(/\s+/).filter(Boolean);
-  if (parts.length > 1) return `${parts[0][0]}${parts[1][0]}`.toLowerCase();
-  return (parts[0]?.slice(0, 2) || "oy").toLowerCase();
-}
-
-function firstName(value: string) {
-  if (value.includes("@")) return value.split("@")[0];
-  return value.trim().split(/\s+/)[0] || "there";
+async function readJson<T>(response: Response): Promise<T> {
+  const body = (await response.json()) as T & { error?: string };
+  if (!response.ok) throw new Error(body.error ?? "请求没有完成");
+  return body;
 }
 
 export default function Home() {
-  const timezone = useMemo(() => {
-    try {
-      return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-    } catch {
-      return "UTC";
-    }
-  }, []);
-
-  const [snapshot, setSnapshot] = useState<DashboardSnapshot | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [signedOut, setSignedOut] = useState(false);
-  const [error, setError] = useState("");
-  const [activeNav, setActiveNav] = useState("Today");
-  const [greeting] = useState(() => getGreeting(new Date().getHours()));
-  const [cardIndex, setCardIndex] = useState(0);
-  const [isRevealed, setIsRevealed] = useState(false);
-  const [ratingPending, setRatingPending] = useState<Rating | null>(null);
-  const [reviewedIds, setReviewedIds] = useState<Set<string>>(() => new Set());
-  const [search, setSearch] = useState("");
-  const [vocabForm, setVocabForm] = useState<VocabularyForm>(EMPTY_FORM);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [vocabStatus, setVocabStatus] = useState<Status>("idle");
+  const [dashboard, setDashboard] = useState<DashboardData | null>(null);
+  const [speaking, setSpeaking] = useState<SpeakingData | null>(null);
   const [note, setNote] = useState("");
-  const [noteStatus, setNoteStatus] = useState<Status>("idle");
-  const [phraseIndex, setPhraseIndex] = useState(0);
-  const [phraseRevealed, setPhraseRevealed] = useState(false);
+  const [activeNav, setActiveNav] = useState("今日 Today");
+  const [reviewMode, setReviewMode] = useState<ReviewMode>("recognition");
+  const [reviewIndex, setReviewIndex] = useState(0);
+  const [revealed, setRevealed] = useState(false);
+  const [productionAttempt, setProductionAttempt] = useState("");
+  const [speakingAttempt, setSpeakingAttempt] = useState("");
   const [speakingReflection, setSpeakingReflection] = useState("");
-  const [speakingStatus, setSpeakingStatus] = useState<Status>("idle");
-  const [isPlaying, setIsPlaying] = useState(false);
+  const [speakingRating, setSpeakingRating] = useState<number | null>(null);
+  const [speakingRevealed, setSpeakingRevealed] = useState(false);
+  const [speakingStarted, setSpeakingStarted] = useState(false);
+  const [noteSaved, setNoteSaved] = useState(false);
+  const [vocabularyFormOpen, setVocabularyFormOpen] = useState(false);
+  const [formError, setFormError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
   const [toast, setToast] = useState("");
-  const [now, setNow] = useState(() => Date.now());
-  const noteDirtyRef = useRef(false);
-  const speakingDirtyRef = useRef(false);
+  const [greeting, setGreeting] = useState("你好");
 
-  const fetchDashboard = useCallback(
-    async (showLoading = false) => {
-      if (showLoading) setLoading(true);
-      try {
-        const data = await requestJson<DashboardSnapshot>("/api/dashboard", timezone);
-        setSnapshot(data);
-        setNow(Date.now());
-        if (!noteDirtyRef.current) setNote(data.note?.content ?? "");
-        if (!speakingDirtyRef.current) setSpeakingReflection(data.speaking?.reflection ?? "");
-        const storedPrompt = data.speaking?.prompt;
-        const storedIndex = storedPrompt
-          ? phrases.findIndex((item) => item.phrase === storedPrompt)
-          : -1;
-        if (!speakingDirtyRef.current && storedIndex >= 0) setPhraseIndex(storedIndex);
-        setSignedOut(false);
-        setError("");
-      } catch (requestError) {
-        if (requestError instanceof ApiRequestError && requestError.status === 401) {
-          setSignedOut(true);
-          setSnapshot(null);
-          setError("");
-        } else {
-          setError(
-            requestError instanceof Error
-              ? requestError.message
-              : "The learning workspace could not be loaded.",
-          );
-        }
-      } finally {
-        if (showLoading) setLoading(false);
-      }
-    },
-    [timezone],
-  );
+  const items = dashboard?.items ?? EMPTY_ITEMS;
+  const metrics = dashboard?.metrics ?? emptyMetrics;
+  const scaffoldMode = dashboard?.preferences.scaffoldMode ?? "bilingual";
+  const showChinese = scaffoldMode !== "english-first";
+  const showExtraScaffold = scaffoldMode === "zh-heavy" || scaffoldMode === "bilingual";
+  const dueItems = useMemo(() => items.filter((item) => isDue(item, reviewMode)), [items, reviewMode]);
+  const reviewItem = dueItems[reviewIndex % Math.max(dueItems.length, 1)] ?? items[reviewIndex % Math.max(items.length, 1)];
+  const selectedScaffold = scaffoldOptions.find((option) => option.value === scaffoldMode) ?? scaffoldOptions[1];
+  const todayCompleteCount = Number(metrics.reviewedToday !== null && metrics.reviewedToday > 0) + Number(metrics.speakingComplete) + Number(metrics.reflectionComplete);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => void fetchDashboard(true), 0);
-    return () => window.clearTimeout(timer);
-  }, [fetchDashboard]);
-
-  useEffect(
-    () => () => {
-      window.speechSynthesis?.cancel();
-    },
-    [],
-  );
-
-  const notify = useCallback((message: string) => {
-    setToast(message);
-    window.setTimeout(() => setToast(""), 2400);
+    const greetingTimer = window.setTimeout(() => setGreeting(getGreeting(new Date().getHours())), 0);
+    void loadWorkspace();
+    return () => window.clearTimeout(greetingTimer);
   }, []);
 
-  const dueItems = useMemo(
-    () =>
-      snapshot?.vocabulary.filter(
-        (item) => new Date(item.nextReviewAt).getTime() <= now,
-      ) ?? [],
-    [now, snapshot],
-  );
+  async function loadWorkspace() {
+    setLoading(true);
+    setError("");
+    try {
+      const [dashboardResponse, speakingResponse] = await Promise.all([
+        fetch("/api/dashboard", { cache: "no-store" }),
+        fetch("/api/speaking", { cache: "no-store" }),
+      ]);
+      const nextDashboard = await readJson<DashboardData>(dashboardResponse);
+      const nextSpeaking = await readJson<SpeakingData>(speakingResponse);
+      setDashboard(nextDashboard);
+      setSpeaking(nextSpeaking);
+      if (nextDashboard.authenticated) {
+        const reflectionResponse = await fetch("/api/reflections", { cache: "no-store" });
+        if (reflectionResponse.ok) {
+          const reflectionBody = (await reflectionResponse.json()) as { reflections?: Array<{ dateKey: string; content: string }> };
+          const current = reflectionBody.reflections?.find((entry) => entry.dateKey === new Date().toISOString().slice(0, 10));
+          if (current) setNote(current.content);
+        }
+      }
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : "暂时无法加载学习空间");
+    } finally {
+      setLoading(false);
+    }
+  }
 
-  const safeCardIndex = dueItems.length > 0 ? Math.min(cardIndex, dueItems.length - 1) : 0;
-  const currentWord = dueItems[safeCardIndex] ?? null;
-  const filteredVocabulary = useMemo(() => {
-    const normalized = search.trim().toLowerCase();
-    if (!snapshot) return [];
-    if (!normalized) return snapshot.vocabulary;
-    return snapshot.vocabulary.filter((item) =>
-      [item.word, item.meaning, item.example, item.notes]
-        .join(" ")
-        .toLowerCase()
-        .includes(normalized),
-    );
-  }, [search, snapshot]);
-
-  const currentPhrase = phrases[phraseIndex];
-  const speakingDone = Boolean(snapshot?.speaking?.completedAt);
-  const progress = snapshot?.stats.progressPercent ?? 0;
+  function notify(message: string) {
+    setToast(message);
+    window.setTimeout(() => setToast(""), 2600);
+  }
 
   function navigate(label: string, target: string) {
     setActiveNav(label);
     document.getElementById(target)?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
-  function nextWord() {
-    if (dueItems.length === 0) return;
-    setCardIndex((safeCardIndex + 1) % dueItems.length);
-    setIsRevealed(false);
+  function selectReviewMode(nextMode: ReviewMode) {
+    setReviewMode(nextMode);
+    setReviewIndex(0);
+    setRevealed(false);
+    setProductionAttempt("");
   }
 
-  async function rateWord(rating: Rating) {
-    if (!currentWord || ratingPending) return;
-    setRatingPending(rating);
-    try {
-      await requestJson("/api/review", timezone, {
-        method: "POST",
-        body: JSON.stringify({ id: currentWord.id, rating }),
-      });
-      setReviewedIds((ids) => new Set(ids).add(currentWord.id));
-      setCardIndex(0);
-      setIsRevealed(false);
-      notify(
-        rating === "again"
-          ? "Kept it in the short loop — that is how memory grows."
-          : "Review saved to your personal schedule.",
-      );
-      await fetchDashboard();
-    } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : "Review could not be saved.");
-    } finally {
-      setRatingPending(null);
-    }
-  }
-
-  function beginEdit(item: VocabularyItem) {
-    setEditingId(item.id);
-    setVocabForm({
-      word: item.word,
-      phonetic: item.phonetic,
-      meaning: item.meaning,
-      example: item.example,
-      partOfSpeech: item.partOfSpeech,
-      notes: item.notes,
-    });
-    document.getElementById("vocabulary")?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }
-
-  function cancelEdit() {
-    setEditingId(null);
-    setVocabForm({ ...EMPTY_FORM });
-    setVocabStatus("idle");
-  }
-
-  async function saveVocabulary(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (vocabStatus === "saving") return;
-    if (!vocabForm.word.trim() || !vocabForm.meaning.trim()) {
-      setVocabStatus("error");
-      setError("Add a word and its meaning before saving.");
+  async function updateScaffoldMode(nextMode: ScaffoldMode) {
+    if (!dashboard?.authenticated) {
+      notify("登录后才能跨设备保存辅助模式");
       return;
     }
-
-    setVocabStatus("saving");
-    const wasEditing = Boolean(editingId);
+    setDashboard((current) => current ? { ...current, preferences: { ...current.preferences, scaffoldMode: nextMode } } : current);
     try {
-      await requestJson("/api/vocabulary", timezone, {
-        method: wasEditing ? "PATCH" : "POST",
-        body: JSON.stringify(wasEditing ? { id: editingId, ...vocabForm } : vocabForm),
-      });
-      cancelEdit();
-      setVocabStatus("saved");
-      notify(wasEditing ? "Word updated in your library." : "Word added to your library.");
-      await fetchDashboard();
-    } catch (requestError) {
-      setVocabStatus("error");
-      setError(requestError instanceof Error ? requestError.message : "Word could not be saved.");
+      const response = await fetch("/api/preferences", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ scaffoldMode: nextMode }) });
+      await readJson(response);
+      notify("辅助模式已同步到你的学习空间");
+    } catch (updateError) {
+      notify(updateError instanceof Error ? updateError.message : "偏好保存失败");
+      await loadWorkspace();
     }
   }
 
-  async function archiveWord(id: string) {
-    if (vocabStatus === "saving") return;
-    setVocabStatus("saving");
+  async function updateSpeechLocale(nextLocale: string) {
+    if (!dashboard?.authenticated) {
+      notify("登录后才能跨设备保存朗读口音");
+      return;
+    }
+    setDashboard((current) => current ? { ...current, preferences: { ...current.preferences, speechLocale: nextLocale } } : current);
     try {
-      await requestJson("/api/vocabulary", timezone, {
-        method: "DELETE",
-        body: JSON.stringify({ id }),
-      });
-      if (editingId === id) cancelEdit();
-      setVocabStatus("saved");
-      notify("Word archived. Its review history is preserved.");
-      await fetchDashboard();
-    } catch (requestError) {
-      setVocabStatus("error");
-      setError(requestError instanceof Error ? requestError.message : "Word could not be archived.");
+      const response = await fetch("/api/preferences", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ speechLocale: nextLocale }) });
+      await readJson(response);
+      notify("朗读口音已同步");
+    } catch (updateError) {
+      notify(updateError instanceof Error ? updateError.message : "朗读口音保存失败");
+      await loadWorkspace();
+    }
+  }
+
+  async function rateReview(rating: ReviewRating) {
+    if (!dashboard?.authenticated) {
+      notify("请先登录，复习记录才会跨设备保存");
+      return;
+    }
+    if (!reviewItem) return;
+    setBusy(true);
+    try {
+      const response = await fetch("/api/review", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ itemId: reviewItem.id, mode: reviewMode, rating }) });
+      await readJson(response);
+      setRevealed(false);
+      setProductionAttempt("");
+      setReviewIndex((index) => index + 1);
+      await loadWorkspace();
+      notify(reviewMode === "recognition" ? "理解轨已记录，继续下一张" : "输出轨已记录，继续下一张");
+    } catch (reviewError) {
+      notify(reviewError instanceof Error ? reviewError.message : "复习记录失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function revealProduction() {
+    if (!productionAttempt.trim()) {
+      notify("先写下你的英语表达，再查看目标答案");
+      return;
+    }
+    setRevealed(true);
+  }
+
+  function speakText(text: string) {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+      notify("当前设备没有可用的朗读功能");
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = dashboard?.preferences.speechLocale ?? "en-US";
+    window.speechSynthesis.speak(utterance);
+  }
+
+  async function saveSpeaking() {
+    if (!dashboard?.authenticated) {
+      notify("请先登录，口语练习才会跨设备保存");
+      return;
+    }
+    if (!speaking?.prompt || !speakingAttempt.trim() || !speakingRating) {
+      notify("先完成一次英语尝试，并给自己一个难度评分");
+      return;
+    }
+    setBusy(true);
+    try {
+      const response = await fetch("/api/speaking", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ promptId: speaking.prompt.id, attempt: speakingAttempt, reflection: speakingReflection, selfRating: speakingRating }) });
+      await readJson(response);
+      setSpeaking((current) => current ? { ...current, completedToday: true } : current);
+      await loadWorkspace();
+      notify("今天的开口练习已保存");
+    } catch (speakingError) {
+      notify(speakingError instanceof Error ? speakingError.message : "口语练习保存失败");
+    } finally {
+      setBusy(false);
     }
   }
 
   async function saveNote() {
-    if (noteStatus === "saving") return;
-    setNoteStatus("saving");
-    try {
-      await requestJson("/api/notes", timezone, {
-        method: "PUT",
-        body: JSON.stringify({ content: note }),
-      });
-      noteDirtyRef.current = false;
-      setNoteStatus("saved");
-      notify("Reflection saved to your cloud workspace.");
-      await fetchDashboard();
-    } catch (requestError) {
-      setNoteStatus("error");
-      setError(requestError instanceof Error ? requestError.message : "Reflection could not be saved.");
-    }
-  }
-
-  async function completeSpeaking() {
-    if (speakingStatus === "saving") return;
-    setSpeakingStatus("saving");
-    try {
-      await requestJson("/api/speaking", timezone, {
-        method: "POST",
-        body: JSON.stringify({ prompt: currentPhrase.phrase, reflection: speakingReflection }),
-      });
-      speakingDirtyRef.current = false;
-      setSpeakingStatus("saved");
-      notify("Speaking practice saved for today.");
-      await fetchDashboard();
-    } catch (requestError) {
-      setSpeakingStatus("error");
-      setError(requestError instanceof Error ? requestError.message : "Speaking practice could not be saved.");
-    }
-  }
-
-  function playPhrase() {
-    if (!("speechSynthesis" in window)) {
-      notify("Your browser does not provide text-to-speech here.");
+    if (!dashboard?.authenticated) {
+      notify("请先登录，笔记才会跨设备保存");
       return;
     }
-    if (isPlaying) {
-      window.speechSynthesis.cancel();
-      setIsPlaying(false);
+    if (!note.trim()) {
+      notify("先写下一句你今天想表达的话");
       return;
     }
-    const utterance = new SpeechSynthesisUtterance(currentPhrase.phrase);
-    utterance.lang = "en-US";
-    utterance.onend = () => setIsPlaying(false);
-    utterance.onerror = () => setIsPlaying(false);
-    window.speechSynthesis.speak(utterance);
-    setIsPlaying(true);
+    setBusy(true);
+    try {
+      const response = await fetch("/api/reflections", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ content: note }) });
+      await readJson(response);
+      setNoteSaved(true);
+      await loadWorkspace();
+      notify("今日复盘已保存");
+      window.setTimeout(() => setNoteSaved(false), 1800);
+    } catch (noteError) {
+      notify(noteError instanceof Error ? noteError.message : "复盘保存失败");
+    } finally {
+      setBusy(false);
+    }
   }
 
-  if (loading) {
-    return (
-      <main className="loading-state">
-        <div className="loading-mark">O</div>
-        <p>Opening your English space…</p>
-      </main>
-    );
+  async function addVocabulary(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!dashboard?.authenticated) {
+      setFormError("登录后才能把新词汇加入你的个人词库。");
+      return;
+    }
+    setFormError("");
+    const form = new FormData(event.currentTarget);
+    const payload = Object.fromEntries(form.entries());
+    setBusy(true);
+    try {
+      const response = await fetch("/api/vocabulary", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
+      await readJson(response);
+      event.currentTarget.reset();
+      setVocabularyFormOpen(false);
+      await loadWorkspace();
+      notify("新的词汇/表达已加入词库");
+    } catch (addError) {
+      setFormError(addError instanceof Error ? addError.message : "添加失败");
+    } finally {
+      setBusy(false);
+    }
   }
-
-  if (signedOut) {
-    return (
-      <main className="signed-out-page">
-        <div className="signed-out-card">
-          <div className="brand-mark signed-out-mark">O</div>
-          <p className="card-kicker">OY ENGLISH LAB</p>
-          <h1>Your English, kept in one place.</h1>
-          <p>Sign in with ChatGPT to save vocabulary, review history, speaking practice, and daily notes across devices.</p>
-          <a className="primary-button" href="/signin-with-chatgpt?return_to=/">Sign in with ChatGPT <span>↗</span></a>
-        </div>
-      </main>
-    );
-  }
-
-  if (!snapshot) {
-    return (
-      <main className="loading-state error-state">
-        <div className="loading-mark">!</div>
-        <h1>We could not open your workspace.</h1>
-        <p>{error || "Try loading it again."}</p>
-        <button className="primary-button" onClick={() => void fetchDashboard(true)} type="button">Try again <span>↗</span></button>
-      </main>
-    );
-  }
-
-  const displayName = firstName(snapshot.user.displayName);
-  const userInitials = initials(snapshot.user.displayName);
-  const reviewComplete = snapshot.stats.totalVocabulary > 0 && snapshot.stats.dueCount === 0;
 
   return (
     <main className="app-shell">
       <aside className="sidebar">
-        <div className="brand-lockup">
-          <div className="brand-mark">O</div>
-          <div>
-            <p className="brand-name">Oy English Lab</p>
-            <p className="brand-caption">a small place to grow</p>
-          </div>
-        </div>
-
-        <div className="sidebar-label">Study space</div>
-        <nav className="side-nav" aria-label="Main navigation">
-          {navItems.map((item) => (
-            <button
-              className={`nav-item ${activeNav === item.label ? "active" : ""}`}
-              key={item.label}
-              onClick={() => navigate(item.label, item.target)}
-              type="button"
-            >
-              <span className="nav-icon" aria-hidden="true">{item.icon}</span>
-              <span>{item.label}</span>
-              {item.label === "Review" && snapshot.stats.dueCount > 0 && <span className="nav-count">{snapshot.stats.dueCount}</span>}
-            </button>
-          ))}
+        <div className="brand-lockup"><div className="brand-mark">O</div><div><p className="brand-name">Oy English Lab</p><p className="brand-caption">给中文母语者的英语工作台</p></div></div>
+        <div className="sidebar-label">学习空间 · Study space</div>
+        <nav className="side-nav" aria-label="学习导航">
+          {navItems.map((item) => <button className={`nav-item ${activeNav === item.label ? "active" : ""}`} key={item.target} onClick={() => navigate(item.label, item.target)} type="button"><span className="nav-icon" aria-hidden="true">{item.icon}</span><span>{item.label}</span>{item.target === "review" && <span className="nav-count">{metrics.recognitionDue === null ? "—" : (metrics.recognitionDue + (metrics.productionDue ?? 0))}</span>}</button>)}
         </nav>
-
         <div className="sidebar-spacer" />
-
-        <div className="side-quote">
-          <span className="quote-mark">“</span>
-          <p>Small, deliberate steps become a language you can trust.</p>
-          <span className="quote-author">— today’s reminder</span>
-        </div>
-
-        <div className="profile-chip">
-          <div className="avatar">{userInitials}</div>
-          <div>
-            <p className="profile-name">{displayName}</p>
-            <p className="profile-level">Cloud workspace</p>
-          </div>
-          <span className="more-dots" aria-hidden="true">•••</span>
-        </div>
+        <div className="side-quote"><span className="quote-mark">“</span><p>先把想说的话说出来，再让英语慢慢变得顺手。</p><span className="quote-author">— your small, deliberate step</span></div>
+        <div className="profile-chip"><div className="avatar">{dashboard?.user?.displayName?.slice(0, 2) ?? "oy"}</div><div><p className="profile-name">{dashboard?.user?.displayName ?? "Guest learner"}</p><p className="profile-level">{dashboard?.authenticated ? "已同步 · synced" : "登录后同步学习数据"}</p></div>{!dashboard?.authenticated && <a className="profile-link" href={signInPath()}>登录</a>}</div>
       </aside>
 
       <div className="main-column">
-        <header className="topbar">
-          <div className="mobile-brand">
-            <div className="brand-mark small">O</div>
-            <span>Oy English Lab</span>
-          </div>
-          <div className="breadcrumb"><span>My space</span><span className="breadcrumb-slash">/</span><strong>{activeNav}</strong></div>
-          <div className="top-actions">
-            <button className="top-action" onClick={() => navigate("Vocabulary", "vocabulary")} type="button" title="Search vocabulary">⌕<span className="top-action-label">Search</span></button>
-            <span className="sync-status"><i /> synced</span>
-            <div className="top-avatar">{userInitials}</div>
-          </div>
-        </header>
+        <header className="topbar"><div className="mobile-brand"><div className="brand-mark small">O</div><span>Oy English Lab</span></div><div className="breadcrumb"><span>学习空间</span><span className="breadcrumb-slash">/</span><strong>{activeNav}</strong></div><div className="top-actions"><div className="scaffold-control" aria-label="中文辅助模式"><span className="mode-label">中文辅助</span><select value={scaffoldMode} onChange={(event) => void updateScaffoldMode(event.target.value as ScaffoldMode)} aria-label="选择中文辅助模式">{scaffoldOptions.map((option) => <option key={option.value} value={option.value}>{option.short}</option>)}</select></div><select className="locale-control" value={dashboard?.preferences.speechLocale ?? "en-US"} onChange={(event) => void updateSpeechLocale(event.target.value)} aria-label="选择朗读口音"><option value="en-US">US</option><option value="en-GB">UK</option></select>{dashboard?.authenticated ? <span className="sync-badge">● 已同步</span> : <a className="sign-in-link" href={signInPath()}>Sign in with ChatGPT ↗</a>}<div className="top-avatar">{dashboard?.user?.displayName?.slice(0, 2) ?? "oy"}</div></div></header>
 
         <div className="content-wrap">
-          <section className="hero-section" id="dashboard">
-            <div className="hero-copy">
-              <p className="eyebrow">{formatDateLabel(snapshot.today)}</p>
-              <h1>{greeting}, <span>{displayName}.</span></h1>
-              <p className="hero-subtitle">Make one small, deliberate step toward the English you want to think in.</p>
-              <button className="primary-button hero-button" onClick={() => navigate(snapshot.stats.dueCount > 0 ? "Review" : "Vocabulary", snapshot.stats.dueCount > 0 ? "review" : "vocabulary")} type="button">
-                {snapshot.stats.dueCount > 0 ? "Start today's review" : "Open your library"} <span aria-hidden="true">↗</span>
-              </button>
-            </div>
+          {loading && <div className="loading-banner">正在加载你的学习空间 · Loading your learning workspace…</div>}
+          {error && <div className="error-banner" role="alert">{error}<button type="button" onClick={() => void loadWorkspace()}>重新加载</button></div>}
 
-            <div className="focus-card">
-              <div className="focus-card-top">
-                <div>
-                  <p className="card-kicker">TODAY&apos;S FOCUS</p>
-                  <h2>Useful language</h2>
-                </div>
-                <div className="focus-icon" aria-hidden="true">✦</div>
-              </div>
-              <p className="focus-description">Words, phrases, and reflections you can actually carry into a conversation.</p>
-              <div className="focus-progress-row">
-                <span>{snapshot.stats.completedBlocks}/3 blocks complete</span>
-                <strong>{progress}%</strong>
-              </div>
-              <div className="progress-track"><div className="progress-fill" style={{ width: `${progress}%` }} /></div>
-              <div className="focus-footer"><span>{snapshot.stats.dueCount} words due now</span><span className="green-status"><i /> cloud saved</span></div>
-            </div>
-          </section>
+          <section className="hero-section" id="today"><div className="hero-copy"><p className="eyebrow">TODAY · PERSONAL ENGLISH LOOP</p><h1>{greeting}, <span>{dashboard?.user?.displayName?.split(/[ @]/)[0] ?? "oy"}.</span></h1><p className="hero-subtitle">今天不用“学很多”。先完成一次理解、一次输出，或者把一句真正想说的话说出来。</p><div className="hero-actions"><button className="primary-button hero-button" onClick={() => navigate("双向复习 Review", "review")} type="button">开始今日复习 <span>↗</span></button><span className="hero-note">English is the target · 中文是脚手架</span></div></div><div className="focus-card"><div className="focus-card-top"><div><p className="card-kicker">TODAY&apos;S LOOP · 今日闭环</p><h2>从理解走向表达</h2></div><div className="focus-icon" aria-hidden="true">✦</div></div><p className="focus-description">{selectedScaffold.description}</p><div className="focus-progress-row"><span>{dashboard?.authenticated ? `${todayCompleteCount}/3 个动作完成` : "登录后显示真实进度"}</span><strong>{dashboard?.authenticated ? `${Math.round((todayCompleteCount / 3) * 100)}%` : "—"}</strong></div><div className="progress-track"><div className="progress-fill" style={{ width: dashboard?.authenticated ? `${(todayCompleteCount / 3) * 100}%` : "0%" }} /></div><div className="focus-footer"><span>{selectedScaffold.label}</span><span className="green-status"><i /> {dashboard?.authenticated ? "真实数据" : "未登录演示"}</span></div></div></section>
 
-          {error && <div className="error-banner" role="alert"><span>!</span><p>{error}</p><button onClick={() => setError("")} type="button" aria-label="Dismiss error">×</button></div>}
+          <section className="metrics-grid" aria-label="真实学习指标"><MetricCard icon="↔" value={metrics.recognitionDue === null ? "—" : String(metrics.recognitionDue)} label="理解待复习 · Recognition due" accent="coral" helper={dashboard?.authenticated ? "English → meaning / usage" : "登录后同步"} /><MetricCard icon="→" value={metrics.productionDue === null ? "—" : String(metrics.productionDue)} label="输出待复习 · Production due" accent="blue" helper={dashboard?.authenticated ? "中文意图 → English" : "登录后同步"} /><MetricCard icon="◌" value={metrics.speakingComplete ? "✓" : "—"} label="今日开口 · Speaking" accent="green" helper={metrics.speakingComplete ? "已完成一次情景练习" : "还没有完成记录"} /><MetricCard icon="✎" value={metrics.reflectionComplete ? "✓" : "—"} label="今日复盘 · Reflection" accent="gold" helper={metrics.reflectionComplete ? "今日笔记已保存" : "写一句就够"} /></section>
 
-          <section className="stats-row" aria-label="Your learning stats">
-            <article className="stat-card coral"><div className="stat-symbol" aria-hidden="true">Aa</div><div><strong>{snapshot.stats.totalVocabulary}</strong><span>active words</span></div></article>
-            <article className="stat-card blue"><div className="stat-symbol" aria-hidden="true">◒</div><div><strong>{snapshot.stats.dueCount}</strong><span>due now</span></div></article>
-            <article className="stat-card gold"><div className="stat-symbol" aria-hidden="true">✓</div><div><strong>{snapshot.stats.reviewedToday}</strong><span>reviews today</span></div></article>
-            <article className="stat-card green"><div className="stat-symbol" aria-hidden="true">✦</div><div><strong>{progress}%</strong><span>today complete</span></div></article>
-          </section>
+          <section className="section-grid plan-grid"><div className="panel plan-panel"><div className="section-heading"><div><p className="card-kicker">THE LOOP · 学习闭环</p><h2>今天的四个入口</h2></div><span className="muted-meta">real activity only</span></div><div className="plan-list"><button className="plan-row" onClick={() => { selectReviewMode("recognition"); navigate("双向复习 Review", "review"); }} type="button"><span className="plan-number">01</span><span className="plan-main"><strong>理解 · Recognition</strong><small>先看英语，再抓住中文义和使用场景</small></span><span className="plan-time">English → meaning</span><span className="plan-state">→</span></button><button className="plan-row" onClick={() => { selectReviewMode("production"); navigate("双向复习 Review", "review"); }} type="button"><span className="plan-number">02</span><span className="plan-main"><strong>输出 · Production</strong><small>先根据中文意图说英语，答案之后再看</small></span><span className="plan-time">intent → English</span><span className="plan-state">→</span></button><button className="plan-row" onClick={() => navigate("开口 Speaking", "speaking")} type="button"><span className="plan-number">03</span><span className="plan-main"><strong>开口 · Speaking</strong><small>在一个小情景里完成真实英语表达</small></span><span className="plan-time">scenario</span><span className="plan-state">→</span></button><button className="plan-row" onClick={() => navigate("笔记 Notes", "notes")} type="button"><span className="plan-number">04</span><span className="plan-main"><strong>复盘 · Reflection</strong><small>记录今天真正想表达的一句话</small></span><span className="plan-time">one sentence</span><span className="plan-state">→</span></button></div></div><div className="panel week-panel"><div className="section-heading"><div><p className="card-kicker">CONSISTENCY · 连续性</p><h2>这周的真实活动</h2></div><span className="streak-badge">不制造 streak</span></div><div className="week-chart" aria-label="过去七天的学习活动"><WeekDots activityDays={metrics.activityDays} /></div><div className="week-summary"><strong>{dashboard?.authenticated ? `${metrics.activityDays.length} / 7 天有记录` : "— / 7 天"}</strong><span>{dashboard?.authenticated ? "记录行为，不猜测状态" : "登录后显示"}</span></div><div className="week-progress"><span style={{ width: dashboard?.authenticated ? `${Math.min(100, (metrics.activityDays.length / 7) * 100)}%` : "0%" }} /></div></div></section>
 
-          <section className="section-grid plan-grid">
-            <div className="panel plan-panel">
-              <div className="section-heading">
-                <div><p className="card-kicker">YOUR ROUTINE</p><h2>Today&apos;s learning plan</h2></div>
-                <span className="muted-meta">saved to your account</span>
-              </div>
-              <div className="plan-list">
-                <button className={`plan-row ${reviewComplete || snapshot.stats.reviewedToday > 0 ? "done" : "active-row"}`} onClick={() => navigate("Review", "review")} type="button">
-                  <span className="plan-number">01</span>
-                  <span className="plan-main"><strong>Review useful words</strong><small>{snapshot.stats.dueCount} due · explainable schedule</small></span>
-                  <span className="plan-time">Review</span>
-                  <span className="plan-state">{reviewComplete || snapshot.stats.reviewedToday > 0 ? "✓" : "→"}</span>
-                </button>
-                <button className={`plan-row ${speakingDone ? "done" : ""}`} onClick={() => navigate("Speaking", "speaking")} type="button">
-                  <span className="plan-number">02</span>
-                  <span className="plan-main"><strong>Speak one useful phrase</strong><small>English · 中文 · browser voice cue</small></span>
-                  <span className="plan-time">Speak</span>
-                  <span className="plan-state">{speakingDone ? "✓" : "→"}</span>
-                </button>
-                <button className={`plan-row ${snapshot.stats.noteCompleted ? "done" : ""}`} onClick={() => navigate("Notes", "notes")} type="button">
-                  <span className="plan-number">03</span>
-                  <span className="plan-main"><strong>Write a tiny reflection</strong><small>Private daily note · cloud saved</small></span>
-                  <span className="plan-time">Write</span>
-                  <span className="plan-state">{snapshot.stats.noteCompleted ? "✓" : "→"}</span>
-                </button>
-              </div>
-            </div>
+          <section className="section-heading section-heading-wide" id="review"><div><p className="card-kicker">FOCUS · 双向复习</p><h2>同一个表达，练两种能力</h2></div><span className="muted-meta">理解不等于输出 · recognition ≠ production</span></section><section className="review-layout"><div className="panel review-panel"><div className="track-switch" role="tablist" aria-label="选择复习轨道"><button className={reviewMode === "recognition" ? "selected" : ""} onClick={() => selectReviewMode("recognition")} type="button"><span>理解 Recognition</span><small>English → meaning</small></button><button className={reviewMode === "production" ? "selected" : ""} onClick={() => selectReviewMode("production")} type="button"><span>输出 Production</span><small>中文意图 → English</small></button></div>{reviewItem ? <div className={`review-card ${revealed ? "revealed" : ""}`}><div className="review-card-top"><span className="word-index">{reviewMode === "recognition" ? "UNDERSTAND · 理解" : "PRODUCE · 输出"}</span><span className="word-tag">{reviewItem.itemType === "phrase" ? "表达 / phrase" : reviewItem.partOfSpeech || "词汇 / word"}</span></div>{reviewMode === "recognition" ? <><h3>{reviewItem.word}</h3><p className="phonetic">{reviewItem.phonetic}</p><p className="prompt-line">先在脑中想：它在真实对话里会怎么用？</p></> : <><p className="intent-label">中文意图 · Chinese intent</p><h3 className="intent-text">{showChinese ? reviewItem.meaningZh : reviewItem.definitionEn}</h3><p className="prompt-line">不要逐字翻译；先写出你真正想说的英语。</p><textarea className="attempt-box" value={productionAttempt} onChange={(event) => setProductionAttempt(event.target.value)} placeholder="Type your English attempt…" aria-label="你的英语输出尝试" /></>}{!revealed && <button className="reveal-button large" onClick={reviewMode === "production" ? revealProduction : () => setRevealed(true)} type="button">{reviewMode === "production" ? "查看目标表达 · Reveal target" : showChinese ? "查看中文脚手架 · Reveal support" : "查看使用说明 · Reveal support"}<span>↗</span></button>}{revealed && <div className="answer-stack"><div className="target-answer"><span className="answer-label">TARGET · 目标表达</span><strong>{reviewItem.word}</strong></div>{showChinese && <div className="bilingual-answer"><strong>{reviewItem.meaningZh}</strong><span>{reviewItem.definitionEn}</span></div>}<div className="example-answer"><span>Example · 例句</span><p>{reviewItem.example}</p>{showExtraScaffold && <small>{reviewItem.exampleZh}</small>}</div>{showExtraScaffold && reviewItem.usageNoteZh && <div className="transfer-note"><strong>中文迁移提醒</strong><p>{reviewItem.usageNoteZh}</p>{reviewItem.cnPitfallZh && <small>{reviewItem.cnPitfallZh}</small>}</div>}{reviewItem.collocations.length > 0 && <div className="collocations"><span>Chunks / 搭配</span>{reviewItem.collocations.map((collocation) => <em key={collocation}>{collocation}</em>)}</div>}<div className="rating-row"><span>How did it feel? 这条掌握得怎样？</span>{(["again", "hard", "good", "easy"] as ReviewRating[]).map((rating) => <button disabled={busy} key={rating} onClick={() => void rateReview(rating)} type="button">{rating === "again" ? "再来 Again" : rating === "hard" ? "困难 Hard" : rating === "good" ? "可以 Good" : "轻松 Easy"}</button>)}</div></div>}</div> : <EmptyState authenticated={Boolean(dashboard?.authenticated)} title="这条轨道暂时没有待复习内容" description="你可以切换另一条轨道，或者向词库添加新的词汇/表达。" />}</div><aside className="panel queue-panel"><div className="queue-heading"><div><p className="card-kicker">QUEUE · 队列</p><h3>{reviewMode === "recognition" ? "理解队列" : "输出队列"}</h3></div><span className="queue-count">{dashboard?.authenticated ? dueItems.length : "—"}</span></div><div className="queue-list">{items.slice(0, 8).map((item) => <button className={`queue-row ${reviewItem?.id === item.id ? "current" : ""}`} key={item.id} onClick={() => { const nextIndex = dueItems.findIndex((dueItem) => dueItem.id === item.id); if (nextIndex >= 0) setReviewIndex(nextIndex); setRevealed(false); }} type="button"><span className="queue-status">{isDue(item, reviewMode) ? "•" : "○"}</span><span>{item.word}</span><small>{item.itemType === "phrase" ? "表达" : item.partOfSpeech || "词汇"}</small></button>)}</div><div className="queue-tip"><span aria-hidden="true">✧</span><p><strong>复习原则 · review rule</strong>理解和输出是两条不同的记忆路径；今天只练一条也算真实进展。</p></div></aside></section>
 
-            <div className="panel week-panel">
-              <div className="section-heading"><div><p className="card-kicker">TODAY AT A GLANCE</p><h2>Keep it gentle</h2></div><span className="streak-badge">{snapshot.timezone}</span></div>
-              <div className="activity-list">
-                <div className="activity-row"><span className="activity-icon">◒</span><span><strong>Review queue</strong><small>{snapshot.stats.dueCount ? `${snapshot.stats.dueCount} waiting for you` : "Nothing due right now"}</small></span><b className={snapshot.stats.dueCount === 0 ? "complete" : "pending"}>{snapshot.stats.dueCount === 0 ? "done" : "open"}</b></div>
-                <div className="activity-row"><span className="activity-icon">◌</span><span><strong>Speaking practice</strong><small>{speakingDone ? "Saved for today" : "One phrase is ready"}</small></span><b className={speakingDone ? "complete" : "pending"}>{speakingDone ? "done" : "open"}</b></div>
-                <div className="activity-row"><span className="activity-icon">▤</span><span><strong>Daily reflection</strong><small>{snapshot.stats.noteCompleted ? "Saved for today" : "A sentence is enough"}</small></span><b className={snapshot.stats.noteCompleted ? "complete" : "pending"}>{snapshot.stats.noteCompleted ? "done" : "open"}</b></div>
-              </div>
-              <div className="week-progress"><span style={{ width: `${progress}%` }} /></div>
-            </div>
-          </section>
+          <section className="section-heading section-heading-wide" id="vocabulary"><div><p className="card-kicker">LIBRARY · 词库</p><h2>词汇与表达 Vocabulary / Expressions</h2></div><button className="secondary-button" onClick={() => setVocabularyFormOpen((open) => !open)} type="button">{vocabularyFormOpen ? "关闭添加" : "＋ 添加表达"}</button></section>{vocabularyFormOpen && <form className="panel vocabulary-form" onSubmit={addVocabulary}><div><p className="card-kicker">YOUR ITEM · 你的词条</p><h3>添加一个你真正想用的表达</h3><p>不自动翻译，不猜测你的意思；中文义、英文定义和例句由你确认。</p></div><div className="form-grid"><label>类型<select name="itemType" defaultValue="word"><option value="word">词汇 · word</option><option value="phrase">表达 · phrase</option></select></label><label>English word / phrase<input name="word" required placeholder="e.g. set a boundary" /></label><label>中文核心义<input name="meaningZh" required placeholder="你想表达的中文意图" /></label><label>English definition<input name="definitionEn" required placeholder="A short definition in English" /></label><label>English example<input name="example" placeholder="Use it in a sentence." /></label><label>中文例句<input name="exampleZh" placeholder="这句话在中文里是什么意思？" /></label><label className="wide-field">中文使用说明<textarea name="usageNoteZh" placeholder="它和中文直觉有什么差异？" /></label></div>{formError && <p className="form-error">{formError}</p>}<div className="form-actions"><span>登录后才会保存到你的个人词库</span><button className="primary-button" disabled={busy} type="submit">保存词条 · Save</button></div></form>}<section className="library-grid">{items.map((item) => <article className="panel library-card" key={item.id}><div className="library-card-top"><span className="word-tag">{item.itemType === "phrase" ? "表达 / phrase" : "词汇 / word"}</span><span className="stage-pill">R{item.recognitionStage} · P{item.productionStage}</span></div><h3>{item.word}</h3><p className="phonetic">{item.phonetic}</p><strong className="meaning-zh">{item.meaningZh}</strong><p className="definition-en">{item.definitionEn}</p><div className="library-example"><p>{item.example}</p>{showChinese && <small>{item.exampleZh}</small>}</div>{showExtraScaffold && item.usageNoteZh && <p className="library-note">{item.usageNoteZh}</p>}</article>)}</section>
 
-          <section className="section-heading section-heading-wide" id="review">
-            <div><p className="card-kicker">FOCUS BLOCK 01</p><h2>Review words</h2></div>
-            <span className="muted-meta">Again · Hard · Good · Easy</span>
-          </section>
+          <section className="section-heading section-heading-wide" id="speaking"><div><p className="card-kicker">FOCUS · 情景开口</p><h2>先说出来，再看参考答案</h2></div><span className="muted-meta">No speech scoring · 不做虚假的口语分数</span></section><section className="practice-grid"><article className="panel speaking-panel">{speaking?.prompt ? <><div className="phrase-top"><span className="phrase-label"><i /> DAILY SCENARIO · 今日情景</span><span className="phrase-count">{speaking.completedToday ? "COMPLETED · 已完成" : "OPEN · 待完成"}</span></div><p className="scenario-title">{speaking.prompt.scenarioZh}</p><p className="scenario-task">{speaking.prompt.taskZh}</p><div className="speaking-instruction"><span>01</span><strong>先开口 · Speak first</strong><small>可以先录音/朗读，也可以直接在下面写出你说过的版本。</small></div><textarea className="attempt-box speaking-attempt" value={speakingAttempt} onChange={(event) => { setSpeakingAttempt(event.target.value); setSpeakingStarted(true); }} placeholder="Write the English you tried to say…" aria-label="你的口语尝试" />{!speakingRevealed && <button className="reveal-button large" disabled={!speakingAttempt.trim()} onClick={() => setSpeakingRevealed(true)} type="button">查看参考答案 · Reveal reference <span>↗</span></button>}{speakingRevealed && <div className="speaking-answer"><div className="target-answer"><span className="answer-label">REFERENCE · 参考表达</span><strong>{speaking.prompt.referenceAnswer}</strong></div><button className="listen-button" onClick={() => speakText(speaking.prompt.referenceAnswer)} type="button"><span className="play-icon">▶</span><span>听一遍参考答案 · Listen once</span><small>{dashboard?.preferences.speechLocale ?? "en-US"}</small></button><p>{speaking.prompt.usageNoteZh}</p><div className="alternative-list"><span>Other natural options · 其他自然说法</span>{speaking.prompt.alternativeAnswers.map((answer) => <em key={answer}>{answer}</em>)}</div>{speaking.prompt.commonMistakeZh && <div className="transfer-note"><strong>中文迁移提醒</strong><p>{speaking.prompt.commonMistakeZh}</p></div>}<label className="reflection-field">这次开口后，你注意到什么？<textarea value={speakingReflection} onChange={(event) => setSpeakingReflection(event.target.value)} placeholder="I noticed that…" /></label><div className="self-rating"><span>难度自评 · How difficult?</span>{[1, 2, 3, 4, 5].map((value) => <button className={speakingRating === value ? "selected" : ""} key={value} onClick={() => setSpeakingRating(value)} type="button">{value}</button>)}</div><button className="primary-button" disabled={busy || !speakingRating} onClick={() => void saveSpeaking()} type="button">保存开口记录 · Save session</button></div>}<div className="speaking-footer"><button className="text-button" onClick={() => speakText(speaking.prompt.targetEnglish)} type="button">先听目标短语 · Listen to target <span>↗</span></button>{speakingStarted && <span>已开始 · started</span>}</div></> : <EmptyState authenticated={Boolean(dashboard?.authenticated)} title="今天的情景还没有加载" description="重新加载后会出现一个小而具体的英语输出任务。" />}</article><article className="panel speaking-side"><p className="card-kicker">WHY THIS LOOP · 为什么这样练</p><h3>把“知道”推向“能说”</h3><p>中文提示负责降低进入门槛，但答案必须回到英语。你不需要一个虚假的流利度分数，只需要留下真实的尝试。</p><div className="mini-rule"><span>理解</span><i>→</i><span>意图</span><i>→</i><span>输出</span></div></article></section>
 
-          <section className="review-layout">
-            <div className="word-card-wrap">
-              {currentWord ? (
-                <>
-                  <button className={`word-card ${isRevealed ? "revealed" : ""}`} onClick={() => setIsRevealed((value) => !value)} type="button" aria-label="Reveal word meaning">
-                    <div className="word-card-top"><span className="word-index">{String(safeCardIndex + 1).padStart(2, "0")} / {String(dueItems.length).padStart(2, "0")}</span><span className="word-tag">{currentWord.partOfSpeech}</span></div>
-                    <div className="word-face">
-                      <span className="word-ornament" aria-hidden="true">~</span>
-                      <h3>{currentWord.word}</h3>
-                      <p className="phonetic">{currentWord.phonetic || "Add a pronunciation cue in your library"}</p>
-                      {isRevealed ? (
-                        <div className="word-answer"><p>{currentWord.meaning}</p>{currentWord.example && <blockquote>“{currentWord.example}”</blockquote>}</div>
-                      ) : <p className="tap-hint">Tap to reveal meaning <span>↗</span></p>}
-                    </div>
-                    <div className="word-card-bottom"><span>{isRevealed ? `Stage ${currentWord.reviewStage} · ${formatDueDate(currentWord.nextReviewAt, now)}` : "Think of your own example"}</span><span className="card-arrow">↗</span></div>
-                  </button>
-                  <div className="word-controls"><button className="secondary-button" onClick={nextWord} type="button">Skip for now <span>→</span></button><button className="primary-button" disabled={Boolean(ratingPending)} onClick={() => void rateWord("good")} type="button">Good <span>✓</span></button></div>
-                  <div className="rating-controls" aria-label="Rate this review">
-                    {(["again", "hard", "good", "easy"] as Rating[]).map((rating) => <button className={`rating-button ${rating}`} disabled={Boolean(ratingPending)} key={rating} onClick={() => void rateWord(rating)} type="button">{ratingPending === rating ? "Saving…" : rating}</button>)}
-                  </div>
-                </>
-              ) : (
-                <div className="panel empty-state review-empty"><span className="empty-icon">✓</span><p className="card-kicker">QUEUE CLEAR</p><h3>No words are due right now.</h3><p>Your next review will appear here automatically. Add a word whenever a new idea is worth keeping.</p><button className="primary-button" onClick={() => navigate("Vocabulary", "vocabulary")} type="button">Open vocabulary <span>↗</span></button></div>
-              )}
-            </div>
+          <section className="section-heading section-heading-wide" id="notes"><div><p className="card-kicker">FOCUS · 复盘</p><h2>写一句今天真正想表达的话</h2></div><span className="muted-meta">Private learner note · 私人学习记录</span></section><section className="panel notes-panel"><div className="notes-prompt"><span className="prompt-number">04</span><div><p className="card-kicker">TINY REFLECTION · 一句话复盘</p><h3>What do you want to be able to express more clearly?</h3><p>可以先写不完整的英语，再把它变成下一次复习的材料。</p></div></div><div className="notes-editor"><textarea value={note} onChange={(event) => setNote(event.target.value)} placeholder="Today I want to say…" aria-label="Today&apos;s English reflection" /><div className="notes-actions"><span>{dashboard?.authenticated ? `${note.length} characters · 今日会保存到云端` : "登录后跨设备保存"}</span><button className="primary-button" disabled={busy} onClick={() => void saveNote()} type="button">{noteSaved ? "Saved ✓" : "保存复盘 · Save"}</button></div></div></section>
 
-            <aside className="panel queue-panel">
-              <div className="queue-heading"><div><p className="card-kicker">UP NEXT</p><h3>Today&apos;s queue</h3></div><span className="queue-count">{dueItems.length}</span></div>
-              <div className="queue-list">
-                {dueItems.length > 0 ? dueItems.map((word, index) => <button className={`queue-row ${index === safeCardIndex ? "current" : ""} ${reviewedIds.has(word.id) ? "known" : ""}`} key={word.id} onClick={() => { setCardIndex(index); setIsRevealed(false); }} type="button"><span className="queue-status">{reviewedIds.has(word.id) ? "✓" : index === safeCardIndex ? "•" : "○"}</span><span>{word.word}</span><small>{reviewedIds.has(word.id) ? "saved" : index === safeCardIndex ? "now" : formatDueDate(word.nextReviewAt, now)}</small></button>) : <div className="queue-empty">Your queue is clear. The scheduler will bring words back when they are due.</div>}
-              </div>
-              <div className="queue-tip"><span aria-hidden="true">✧</span><p><strong>Memory cue</strong> Put the word into a sentence about your own life before you rate it.</p></div>
-            </aside>
-          </section>
-
-          <section className="section-heading section-heading-wide" id="vocabulary">
-            <div><p className="card-kicker">YOUR LIBRARY</p><h2>Vocabulary</h2></div>
-            <span className="muted-meta">Edit, search, and archive your own words</span>
-          </section>
-
-          <section className="library-layout">
-            <form className="panel library-form" id="vocab-form" onSubmit={(event) => void saveVocabulary(event)}>
-              <div className="section-heading"><div><p className="card-kicker">{editingId ? "EDIT WORD" : "ADD A WORD"}</p><h3>{editingId ? "Shape the cue" : "Keep what matters"}</h3></div>{editingId && <button className="text-button" onClick={cancelEdit} type="button">Cancel <span>×</span></button>}</div>
-              <div className="field-grid">
-                <label className="field"><span>Word *</span><input value={vocabForm.word} onChange={(event) => setVocabForm({ ...vocabForm, word: event.target.value })} placeholder="e.g. thoughtful" required /></label>
-                <label className="field"><span>Part of speech</span><input value={vocabForm.partOfSpeech} onChange={(event) => setVocabForm({ ...vocabForm, partOfSpeech: event.target.value })} placeholder="adjective" /></label>
-                <label className="field"><span>Pronunciation</span><input value={vocabForm.phonetic} onChange={(event) => setVocabForm({ ...vocabForm, phonetic: event.target.value })} placeholder="/ˈθɔːt.fəl/" /></label>
-                <label className="field field-wide"><span>Meaning *</span><textarea value={vocabForm.meaning} onChange={(event) => setVocabForm({ ...vocabForm, meaning: event.target.value })} placeholder="What does it mean in your own words?" required /></label>
-                <label className="field field-wide"><span>Example sentence</span><textarea value={vocabForm.example} onChange={(event) => setVocabForm({ ...vocabForm, example: event.target.value })} placeholder="Put it into a sentence you might actually say." /></label>
-                <label className="field field-wide"><span>Private cue</span><textarea value={vocabForm.notes} onChange={(event) => setVocabForm({ ...vocabForm, notes: event.target.value })} placeholder="A memory cue, synonym, or context." /></label>
-              </div>
-              <div className="form-footer"><span className={`status-text ${vocabStatus}`}>{vocabStatus === "saving" ? "Saving…" : vocabStatus === "saved" ? "Saved" : vocabStatus === "error" ? "Check the fields" : "Your word starts a new review schedule."}</span><button className="primary-button" disabled={vocabStatus === "saving"} type="submit">{editingId ? "Save changes" : "Add to library"} <span>↗</span></button></div>
-            </form>
-
-            <div className="panel library-panel">
-              <div className="library-toolbar"><div><p className="card-kicker">ACTIVE WORDS</p><h3>{filteredVocabulary.length} in view</h3></div><label className="search-field"><span aria-hidden="true">⌕</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search library" aria-label="Search vocabulary" /></label></div>
-              <div className="library-list">
-                {filteredVocabulary.length > 0 ? filteredVocabulary.map((item) => <article className="vocab-row" key={item.id}><div className="vocab-word"><strong>{item.word}</strong><span>{item.partOfSpeech}{item.phonetic ? ` · ${item.phonetic}` : ""}</span></div><p>{item.meaning}</p><span className="vocab-due">{formatDueDate(item.nextReviewAt, now)}</span><div className="vocab-row-actions"><button className="text-button" onClick={() => beginEdit(item)} type="button">Edit</button><button className="archive-button" onClick={() => void archiveWord(item.id)} type="button">Archive</button></div></article>) : <div className="empty-library"><span className="empty-icon">Aa</span><h3>{search ? "No matching words." : "Your library is ready for its first word."}</h3><p>{search ? "Try a different search or add a new cue." : "Add the word, meaning, and context you want to carry with you."}</p></div>}
-              </div>
-            </div>
-          </section>
-
-          <section className="section-heading section-heading-wide" id="speaking">
-            <div><p className="card-kicker">FOCUS BLOCK 02</p><h2>Make it sound like you</h2></div>
-            <span className="muted-meta">A phrase worth keeping</span>
-          </section>
-
-          <section className="practice-grid">
-            <article className="panel phrase-panel">
-              <div className="phrase-top"><span className="phrase-label"><i /> EVERYDAY PHRASE</span><span className="phrase-count">0{phraseIndex + 1} / 03</span></div>
-              <p className="phrase-text">{currentPhrase.phrase}</p>
-              {phraseRevealed ? <div className="phrase-translation"><strong>{currentPhrase.meaning}</strong><span>{currentPhrase.note}</span></div> : <button className="reveal-button" onClick={() => setPhraseRevealed(true)} type="button">Reveal translation <span>↗</span></button>}
-              <div className="phrase-bottom"><button className="text-button" onClick={() => { setPhraseIndex((index) => (index + 1) % phrases.length); setPhraseRevealed(false); }} type="button">Another phrase <span>→</span></button><button className={`small-complete ${speakingDone ? "done" : ""}`} disabled={speakingStatus === "saving"} onClick={() => void completeSpeaking()} type="button">{speakingStatus === "saving" ? "Saving…" : speakingDone ? "Practiced ✓" : "Mark practiced"}</button></div>
-              <label className="field speaking-reflection"><span>What did you notice?</span><textarea value={speakingReflection} onChange={(event) => { setSpeakingReflection(event.target.value); speakingDirtyRef.current = true; }} placeholder="A word, rhythm, or feeling to remember." /></label>
-              <span className={`status-text ${speakingStatus}`}>{speakingStatus === "saved" ? "Speaking reflection saved." : speakingStatus === "error" ? "Could not save yet — your text is still here." : "Completion and reflection are saved for today."}</span>
-            </article>
-
-            <article className="panel shadow-panel">
-              <div className="shadow-header"><div><p className="card-kicker">BROWSER VOICE</p><h3>Find the rhythm</h3></div><span className="sound-wave" aria-hidden="true"><i /><i /><i /><i /><i /></span></div>
-              <p>Read the phrase once slowly, then again at a natural speed. You do not need perfect pronunciation to build momentum.</p>
-              <button className={`listen-button ${isPlaying ? "playing" : ""}`} onClick={playPhrase} type="button"><span className="play-icon">{isPlaying ? "Ⅱ" : "▶"}</span><span>{isPlaying ? "Stop the voice cue" : "Listen in English"}</span><small>optional TTS</small></button>
-              <div className="confidence-row"><span>Keep the cue small</span><button className="good" onClick={() => notify("A clear, comfortable rhythm is the goal.")} type="button">Got it</button></div>
-            </article>
-          </section>
-
-          <section className="section-heading section-heading-wide" id="notes">
-            <div><p className="card-kicker">FOCUS BLOCK 03</p><h2>One sentence is enough</h2></div>
-            <span className="muted-meta">Make today&apos;s English yours</span>
-          </section>
-
-          <section className="panel notes-panel">
-            <div className="notes-prompt"><span className="prompt-number">03</span><div><p className="card-kicker">TINY REFLECTION</p><h3>What is one idea you want to be able to express more clearly?</h3><p>Write in English, even if it feels unfinished. This is a private practice space.</p></div></div>
-            <div className="notes-editor"><textarea value={note} onChange={(event) => { setNote(event.target.value); noteDirtyRef.current = true; setNoteStatus("idle"); }} placeholder="Today I want to say..." aria-label="Your English reflection" /><div className="notes-actions"><span>{note.length > 0 ? `${note.length} characters` : "Start with a few words"}</span><button className="primary-button" disabled={noteStatus === "saving"} onClick={() => void saveNote()} type="button">{noteStatus === "saving" ? "Saving…" : noteStatus === "saved" ? "Saved ✓" : "Save reflection"}</button></div><span className={`status-text ${noteStatus}`}>{noteStatus === "error" ? "Could not save yet — your draft is still here." : noteStatus === "saved" ? "Saved to your cloud workspace." : "Your note is private to your account."}</span></div>
-          </section>
-
-          <footer className="page-footer"><span>Oy English Lab</span><span>{snapshot.user.email}</span><span>cloud sync · v2</span></footer>
+          <footer className="page-footer"><span>Oy English Lab · P1 bilingual loop</span><span>English is the target · 中文是脚手架</span><span>{dashboard?.authenticated ? "cloud-synced" : "sign in to sync"}</span></footer>
         </div>
       </div>
-
       {toast && <div className="toast" role="status"><span>✦</span>{toast}</div>}
     </main>
   );
+}
+
+function MetricCard({ icon, value, label, helper, accent }: { icon: string; value: string; label: string; helper: string; accent: string }) {
+  return <article className={`stat-card ${accent}`}><div className="stat-symbol" aria-hidden="true">{icon}</div><div><strong>{value}</strong><span>{label}</span><small>{helper}</small></div></article>;
+}
+
+function WeekDots({ activityDays }: { activityDays: string[] }) {
+  const days = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date();
+    date.setUTCHours(0, 0, 0, 0);
+    date.setUTCDate(date.getUTCDate() - (6 - index));
+    return date.toISOString().slice(0, 10);
+  });
+  return <>{days.map((day) => <div className="day-column" key={day}><span className={`day-dot ${activityDays.includes(day) ? "active" : "empty"}`} /><small>{new Intl.DateTimeFormat("en-US", { weekday: "narrow", timeZone: "UTC" }).format(new Date(`${day}T12:00:00Z`))}</small></div>)}</>;
+}
+
+function EmptyState({ authenticated, title, description }: { authenticated: boolean; title: string; description: string }) {
+  return <div className="empty-state"><span className="empty-icon">◌</span><h3>{title}</h3><p>{description}</p>{!authenticated && <a className="primary-button" href={signInPath()}>登录后开始同步 ↗</a>}</div>;
 }

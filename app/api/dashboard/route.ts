@@ -1,97 +1,80 @@
-import { and, asc, desc, eq, isNull } from "drizzle-orm";
+import { and, eq, gte } from "drizzle-orm";
 import { getDb } from "../../../db";
+import { reflections, reviewEvents, speakingSessions } from "../../../db/schema";
 import {
-  dailyNotes,
-  reviewEvents,
-  speakingSessions,
-  vocabularyItems,
-} from "../../../db/schema";
-import { apiErrorResponse, unauthorizedResponse } from "../../lib/api-errors";
-import { ensureStarterVocabulary } from "../../lib/seed";
-import { dateKey, getRequestContext } from "../../lib/request-context";
+  demoItems,
+  getCurrentUser,
+  getUserItems,
+  getUserPreferences,
+  serializeVocabularyItem,
+  todayKey,
+} from "../_lib/learning";
 
-export async function GET(request: Request) {
-  const context = await getRequestContext(request);
-  if (!context) return unauthorizedResponse();
+export const dynamic = "force-dynamic";
+
+export async function GET() {
+  const current = await getCurrentUser();
+  if (!current) {
+    return Response.json({
+      authenticated: false,
+      user: null,
+      preferences: { scaffoldMode: "bilingual", speechLocale: "en-US" },
+      items: demoItems,
+      metrics: {
+        recognitionDue: null,
+        productionDue: null,
+        reviewedToday: null,
+        speakingComplete: false,
+        reflectionComplete: false,
+        activityDays: [],
+      },
+    });
+  }
 
   try {
-    const db = await getDb();
-    await ensureStarterVocabulary(db, context.userKey);
+    const rows = await getUserItems(current.userKey);
+    const preferences = await getUserPreferences(current.userKey);
+    const db = getDb();
+    const now = new Date().toISOString();
+    const start = `${todayKey()}T00:00:00.000Z`;
+    const weekStartDate = new Date();
+    weekStartDate.setUTCHours(0, 0, 0, 0);
+    weekStartDate.setUTCDate(weekStartDate.getUTCDate() - 6);
+    const weekStart = weekStartDate.toISOString();
 
-    const vocabulary = await db
-      .select()
-      .from(vocabularyItems)
-      .where(
-        and(
-          eq(vocabularyItems.userKey, context.userKey),
-          isNull(vocabularyItems.archivedAt),
-        ),
-      )
-      .orderBy(asc(vocabularyItems.nextReviewAt), desc(vocabularyItems.createdAt));
+    const [events, sessions, savedReflections] = await Promise.all([
+      db.select().from(reviewEvents).where(and(eq(reviewEvents.userKey, current.userKey), gte(reviewEvents.reviewedAt, weekStart))),
+      db.select().from(speakingSessions).where(and(eq(speakingSessions.userKey, current.userKey), gte(speakingSessions.completedAt, weekStart))),
+      db.select().from(reflections).where(and(eq(reflections.userKey, current.userKey), gte(reflections.updatedAt, weekStart))),
+    ]);
 
-    const [note] = await db
-      .select()
-      .from(dailyNotes)
-      .where(
-        and(
-          eq(dailyNotes.userKey, context.userKey),
-          eq(dailyNotes.noteDate, context.today),
-        ),
-      )
-      .limit(1);
-
-    const [speaking] = await db
-      .select()
-      .from(speakingSessions)
-      .where(
-        and(
-          eq(speakingSessions.userKey, context.userKey),
-          eq(speakingSessions.sessionDate, context.today),
-        ),
-      )
-      .limit(1);
-
-    const reviewHistory = await db
-      .select({ reviewedAt: reviewEvents.reviewedAt })
-      .from(reviewEvents)
-      .where(eq(reviewEvents.userKey, context.userKey));
-
-    const reviewedToday = reviewHistory.filter(
-      (event) => dateKey(new Date(event.reviewedAt), context.timezone) === context.today,
-    ).length;
-    const now = Date.now();
-    const dueCount = vocabulary.filter(
-      (item) => new Date(item.nextReviewAt).getTime() <= now,
-    ).length;
-    const speakingCompleted = Boolean(speaking?.completedAt);
-    const noteCompleted = Boolean(note?.content.trim());
-    const reviewCompleted = vocabulary.length > 0 && dueCount === 0;
-    const completedBlocks =
-      Number(reviewCompleted || reviewedToday > 0) +
-      Number(speakingCompleted) +
-      Number(noteCompleted);
+    const items = rows.map(serializeVocabularyItem);
+    const activityDays = new Set<string>();
+    events.forEach((event) => activityDays.add(event.reviewedAt.slice(0, 10)));
+    sessions.forEach((session) => activityDays.add(session.completedAt.slice(0, 10)));
+    savedReflections.forEach((reflection) => activityDays.add(reflection.updatedAt.slice(0, 10)));
 
     return Response.json({
-      user: {
-        displayName: context.user.displayName,
-        email: context.user.email,
+      authenticated: true,
+      user: { displayName: current.user.displayName, email: current.user.email },
+      preferences: {
+        scaffoldMode: preferences.scaffoldMode,
+        speechLocale: preferences.speechLocale,
       },
-      timezone: context.timezone,
-      today: context.today,
-      vocabulary,
-      speaking: speaking ?? null,
-      note: note ?? null,
-      stats: {
-        totalVocabulary: vocabulary.length,
-        dueCount,
-        reviewedToday,
-        speakingCompleted,
-        noteCompleted,
-        completedBlocks,
-        progressPercent: Math.round((completedBlocks / 3) * 100),
+      items,
+      metrics: {
+        recognitionDue: rows.filter((item) => item.recognitionNextReviewAt <= now).length,
+        productionDue: rows.filter((item) => item.productionNextReviewAt <= now).length,
+        reviewedToday: events.filter((event) => event.reviewedAt >= start).length,
+        speakingComplete: sessions.some((session) => session.completedAt >= start),
+        reflectionComplete: savedReflections.some((reflection) => reflection.dateKey === todayKey()),
+        activityDays: [...activityDays].sort(),
       },
     });
   } catch (error) {
-    return apiErrorResponse(error);
+    return Response.json(
+      { error: error instanceof Error ? error.message : "Unable to load dashboard" },
+      { status: 500 },
+    );
   }
 }
