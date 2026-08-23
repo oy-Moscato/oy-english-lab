@@ -71,7 +71,7 @@ export const reviewEvents = sqliteTable(
 
 export const userPreferences = sqliteTable("user_preferences", {
   userKey: text("user_key").primaryKey(),
-  scaffoldMode: text("scaffold_mode").notNull().default("bilingual"),
+  scaffoldMode: text("scaffold_mode").notNull().default("zh-heavy"),
   speechLocale: text("speech_locale").notNull().default("en-US"),
   updatedAt: text("updated_at").notNull().default(sql`CURRENT_TIMESTAMP`),
 });
