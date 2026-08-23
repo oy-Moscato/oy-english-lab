@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import "./p11-overrides.css";
+import P11ShellController from "./p11-shell-controller";
 
 export const metadata: Metadata = {
   title: "Oy English Lab",
-  description: "A bilingual English learning workspace for Chinese-native learners: understand, produce, speak, reflect.",
+  description: "A Chinese-first English learning workspace: understand, produce, speak, reflect.",
   other: {
     "codex-preview": "development",
   },
@@ -20,7 +22,10 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="zh-CN">
-      <body>{children}</body>
+      <body>
+        <P11ShellController />
+        {children}
+      </body>
     </html>
   );
 }
