@@ -18,7 +18,7 @@ export async function GET() {
     return Response.json({
       authenticated: false,
       user: null,
-      preferences: { scaffoldMode: "bilingual", speechLocale: "en-US" },
+      preferences: { scaffoldMode: "zh-heavy", speechLocale: "en-US" },
       items: demoItems,
       metrics: {
         recognitionDue: null,
