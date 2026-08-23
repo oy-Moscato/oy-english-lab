@@ -57,7 +57,7 @@ const schemaStatements = [
   `CREATE INDEX IF NOT EXISTS review_events_item_mode_idx ON review_events(item_id, mode)`,
   `CREATE TABLE IF NOT EXISTS user_preferences (
     user_key TEXT PRIMARY KEY NOT NULL,
-    scaffold_mode TEXT NOT NULL DEFAULT 'bilingual',
+    scaffold_mode TEXT NOT NULL DEFAULT 'zh-heavy',
     speech_locale TEXT NOT NULL DEFAULT 'en-US',
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
