@@ -1,9 +1,14 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import "./p11-overrides.css";
+import P11ShellController from "./p11-shell-controller";
 
 export const metadata: Metadata = {
   title: "Oy English Lab",
-  description: "A calm, personal workspace for building useful English every day.",
+  description: "A Chinese-first English learning workspace: understand, produce, speak, reflect.",
+  other: {
+    "codex-preview": "development",
+  },
   icons: {
     icon: "/favicon.svg",
     shortcut: "/favicon.svg",
@@ -16,8 +21,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
-      <body>{children}</body>
+    <html lang="zh-CN">
+      <body>
+        <P11ShellController />
+        {children}
+      </body>
     </html>
   );
 }

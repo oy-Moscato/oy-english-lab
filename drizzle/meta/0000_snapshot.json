@@ -1,11 +1,11 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "49c86cea-9f5a-40b7-be31-e30a8c726cac",
+  "id": "5edd5b6b-fd14-4b49-a0f3-f442caca3fb5",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
-    "daily_notes": {
-      "name": "daily_notes",
+    "reflections": {
+      "name": "reflections",
       "columns": {
         "id": {
           "name": "id",
@@ -21,8 +21,8 @@
           "notNull": true,
           "autoincrement": false
         },
-        "note_date": {
-          "name": "note_date",
+        "date_key": {
+          "name": "date_key",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
@@ -33,8 +33,15 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
           "autoincrement": false,
-          "default": "''"
+          "default": "CURRENT_TIMESTAMP"
         },
         "updated_at": {
           "name": "updated_at",
@@ -46,13 +53,13 @@
         }
       },
       "indexes": {
-        "daily_notes_user_date_unique": {
-          "name": "daily_notes_user_date_unique",
+        "reflections_user_date_idx": {
+          "name": "reflections_user_date_idx",
           "columns": [
             "user_key",
-            "note_date"
+            "date_key"
           ],
-          "isUnique": true
+          "isUnique": false
         }
       },
       "foreignKeys": {},
@@ -77,8 +84,15 @@
           "notNull": true,
           "autoincrement": false
         },
-        "vocabulary_item_id": {
-          "name": "vocabulary_item_id",
+        "item_id": {
+          "name": "item_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "mode": {
+          "name": "mode",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
@@ -98,9 +112,16 @@
           "notNull": true,
           "autoincrement": false
         },
-        "new_stage": {
-          "name": "new_stage",
+        "next_stage": {
+          "name": "next_stage",
           "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "next_review_at": {
+          "name": "next_review_at",
+          "type": "text",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
@@ -110,8 +131,7 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false,
-          "default": "CURRENT_TIMESTAMP"
+          "autoincrement": false
         }
       },
       "indexes": {
@@ -123,11 +143,11 @@
           ],
           "isUnique": false
         },
-        "review_events_item_reviewed_idx": {
-          "name": "review_events_item_reviewed_idx",
+        "review_events_item_mode_idx": {
+          "name": "review_events_item_mode_idx",
           "columns": [
-            "vocabulary_item_id",
-            "reviewed_at"
+            "item_id",
+            "mode"
           ],
           "isUnique": false
         }
@@ -154,19 +174,20 @@
           "notNull": true,
           "autoincrement": false
         },
-        "session_date": {
-          "name": "session_date",
+        "prompt_id": {
+          "name": "prompt_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
         },
-        "prompt": {
-          "name": "prompt",
+        "attempt": {
+          "name": "attempt",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
+          "autoincrement": false,
+          "default": "''"
         },
         "reflection": {
           "name": "reflection",
@@ -176,20 +197,61 @@
           "autoincrement": false,
           "default": "''"
         },
+        "self_rating": {
+          "name": "self_rating",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
         "completed_at": {
           "name": "completed_at",
           "type": "text",
           "primaryKey": false,
-          "notNull": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "speaking_sessions_user_completed_idx": {
+          "name": "speaking_sessions_user_completed_idx",
+          "columns": [
+            "user_key",
+            "completed_at"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "user_preferences": {
+      "name": "user_preferences",
+      "columns": {
+        "user_key": {
+          "name": "user_key",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
           "autoincrement": false
         },
-        "created_at": {
-          "name": "created_at",
+        "scaffold_mode": {
+          "name": "scaffold_mode",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false,
-          "default": "CURRENT_TIMESTAMP"
+          "default": "'bilingual'"
+        },
+        "speech_locale": {
+          "name": "speech_locale",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'en-US'"
         },
         "updated_at": {
           "name": "updated_at",
@@ -200,16 +262,7 @@
           "default": "CURRENT_TIMESTAMP"
         }
       },
-      "indexes": {
-        "speaking_sessions_user_date_unique": {
-          "name": "speaking_sessions_user_date_unique",
-          "columns": [
-            "user_key",
-            "session_date"
-          ],
-          "isUnique": true
-        }
-      },
+      "indexes": {},
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
@@ -232,6 +285,14 @@
           "notNull": true,
           "autoincrement": false
         },
+        "item_type": {
+          "name": "item_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'word'"
+        },
         "word": {
           "name": "word",
           "type": "text",
@@ -251,11 +312,35 @@
           "name": "meaning",
           "type": "text",
           "primaryKey": false,
-          "notNull": true,
+          "notNull": false,
           "autoincrement": false
+        },
+        "meaning_zh": {
+          "name": "meaning_zh",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "''"
+        },
+        "definition_en": {
+          "name": "definition_en",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "''"
         },
         "example": {
           "name": "example",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "''"
+        },
+        "example_zh": {
+          "name": "example_zh",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
@@ -268,7 +353,37 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false,
-          "default": "'word'"
+          "default": "''"
+        },
+        "usage_note_zh": {
+          "name": "usage_note_zh",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "''"
+        },
+        "cn_pitfall_zh": {
+          "name": "cn_pitfall_zh",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "pronunciation_tip_zh": {
+          "name": "pronunciation_tip_zh",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "collocations_json": {
+          "name": "collocations_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'[]'"
         },
         "notes": {
           "name": "notes",
@@ -293,6 +408,36 @@
           "notNull": true,
           "autoincrement": false
         },
+        "recognition_stage": {
+          "name": "recognition_stage",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "recognition_next_review_at": {
+          "name": "recognition_next_review_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "production_stage": {
+          "name": "production_stage",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "production_next_review_at": {
+          "name": "production_next_review_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "text",
@@ -308,29 +453,29 @@
           "notNull": true,
           "autoincrement": false,
           "default": "CURRENT_TIMESTAMP"
-        },
-        "archived_at": {
-          "name": "archived_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
         }
       },
       "indexes": {
-        "vocabulary_user_review_idx": {
-          "name": "vocabulary_user_review_idx",
+        "vocabulary_items_user_key_idx": {
+          "name": "vocabulary_items_user_key_idx",
           "columns": [
-            "user_key",
-            "next_review_at"
+            "user_key"
           ],
           "isUnique": false
         },
-        "vocabulary_user_word_idx": {
-          "name": "vocabulary_user_word_idx",
+        "vocabulary_items_recognition_due_idx": {
+          "name": "vocabulary_items_recognition_due_idx",
           "columns": [
             "user_key",
-            "word"
+            "recognition_next_review_at"
+          ],
+          "isUnique": false
+        },
+        "vocabulary_items_production_due_idx": {
+          "name": "vocabulary_items_production_due_idx",
+          "columns": [
+            "user_key",
+            "production_next_review_at"
           ],
           "isUnique": false
         }

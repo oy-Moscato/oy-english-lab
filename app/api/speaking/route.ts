@@ -1,83 +1,60 @@
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "../../../db";
 import { speakingSessions } from "../../../db/schema";
-import { apiErrorResponse, unauthorizedResponse } from "../../lib/api-errors";
-import { getRequestContext } from "../../lib/request-context";
+import { getDailySpeakingPrompt, speakingPrompts } from "../../content/speaking-prompts";
+import {
+  ensureUserWorkspace,
+  getCurrentUser,
+  todayKey,
+  unauthorizedResponse,
+} from "../_lib/learning";
 
-export async function GET(request: Request) {
-  const context = await getRequestContext(request);
-  if (!context) return unauthorizedResponse();
+export const dynamic = "force-dynamic";
 
+export async function GET() {
+  const current = await getCurrentUser();
+  const prompt = getDailySpeakingPrompt();
+  if (!current) {
+    return Response.json({ authenticated: false, prompt, prompts: speakingPrompts });
+  }
   try {
-    const db = await getDb();
-    const [session] = await db
-      .select()
-      .from(speakingSessions)
-      .where(
-        and(
-          eq(speakingSessions.userKey, context.userKey),
-          eq(speakingSessions.sessionDate, context.today),
-        ),
-      )
-      .limit(1);
-    return Response.json({ session: session ?? null });
+    await ensureUserWorkspace(current.userKey);
+    const db = getDb();
+    const [session] = await db.select().from(speakingSessions).where(and(eq(speakingSessions.userKey, current.userKey), eq(speakingSessions.promptId, prompt.id))).orderBy(desc(speakingSessions.completedAt)).limit(1);
+    return Response.json({ authenticated: true, prompt, prompts: speakingPrompts, completedToday: Boolean(session?.completedAt.startsWith(todayKey())) });
   } catch (error) {
-    return apiErrorResponse(error);
+    return Response.json({ error: error instanceof Error ? error.message : "Unable to load speaking prompt" }, { status: 500 });
   }
 }
 
 export async function POST(request: Request) {
-  const context = await getRequestContext(request);
-  if (!context) return unauthorizedResponse();
-
+  const current = await getCurrentUser();
+  if (!current) return unauthorizedResponse();
   try {
-    const payload = (await request.json()) as {
-      prompt?: string;
-      reflection?: string;
-    };
-    const prompt = payload.prompt?.trim().slice(0, 600) ?? "";
-    const reflection = payload.reflection?.trim().slice(0, 800) ?? "";
-    if (!prompt) return Response.json({ error: "prompt is required" }, { status: 400 });
+    const payload = (await request.json()) as Record<string, unknown>;
+    const promptId = typeof payload.promptId === "string" ? payload.promptId : "";
+    const prompt = speakingPrompts.find((item) => item.id === promptId);
+    const attempt = typeof payload.attempt === "string" ? payload.attempt.trim().slice(0, 2000) : "";
+    const reflection = typeof payload.reflection === "string" ? payload.reflection.trim().slice(0, 1200) : "";
+    const selfRating = Number(payload.selfRating);
+    if (!prompt || !attempt || !Number.isInteger(selfRating) || selfRating < 1 || selfRating > 5) {
+      return Response.json({ error: "promptId、attempt 和 1–5 的 selfRating 都是必填项。" }, { status: 400 });
+    }
 
-    const db = await getDb();
-    const now = new Date().toISOString();
-    const [existing] = await db
-      .select()
-      .from(speakingSessions)
-      .where(
-        and(
-          eq(speakingSessions.userKey, context.userKey),
-          eq(speakingSessions.sessionDate, context.today),
-        ),
-      )
-      .limit(1);
-
-    const session = existing
-      ? (
-          await db
-            .update(speakingSessions)
-            .set({ prompt, reflection, completedAt: existing.completedAt ?? now, updatedAt: now })
-            .where(eq(speakingSessions.id, existing.id))
-            .returning()
-        )[0]
-      : (
-          await db
-            .insert(speakingSessions)
-            .values({
-              id: crypto.randomUUID(),
-              userKey: context.userKey,
-              sessionDate: context.today,
-              prompt,
-              reflection,
-              completedAt: now,
-              createdAt: now,
-              updatedAt: now,
-            })
-            .returning()
-        )[0];
-
-    return Response.json({ session });
+    await ensureUserWorkspace(current.userKey);
+    const db = getDb();
+    const completedAt = new Date().toISOString();
+    const [session] = await db.insert(speakingSessions).values({
+      id: crypto.randomUUID(),
+      userKey: current.userKey,
+      promptId,
+      attempt,
+      reflection,
+      selfRating,
+      completedAt,
+    }).returning();
+    return Response.json({ session: { ...session, completedDate: todayKey(new Date(completedAt)) } }, { status: 201 });
   } catch (error) {
-    return apiErrorResponse(error);
+    return Response.json({ error: error instanceof Error ? error.message : "Unable to save speaking session" }, { status: 500 });
   }
 }

@@ -1,0 +1,455 @@
+/* P1.1 — Chinese-first operational shell + contextual navigation rail.
+   Loaded after globals.css so these are intentionally narrow overrides. */
+
+.sidebar,
+.main-column,
+.p11-sidebar-toggle {
+  transition: width .22s ease, margin-left .22s ease, left .22s ease, transform .22s ease;
+}
+
+/* ---------- 80% Chinese operational scaffolding ---------- */
+
+.p11-zh80 .sidebar-label {
+  font-size: 0;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.p11-zh80 .sidebar-label::after {
+  content: "学习空间";
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .12em;
+}
+
+.p11-zh80 .side-nav .nav-item > span:nth-child(2) {
+  display: inline-block;
+  font-size: 0;
+}
+
+.p11-zh80 .side-nav .nav-item > span:nth-child(2)::after {
+  font-size: 12px;
+}
+
+.p11-zh80 .side-nav .nav-item:nth-child(1) > span:nth-child(2)::after { content: "今日"; }
+.p11-zh80 .side-nav .nav-item:nth-child(2) > span:nth-child(2)::after { content: "词库"; }
+.p11-zh80 .side-nav .nav-item:nth-child(3) > span:nth-child(2)::after { content: "双向复习"; }
+.p11-zh80 .side-nav .nav-item:nth-child(4) > span:nth-child(2)::after { content: "开口练习"; }
+.p11-zh80 .side-nav .nav-item:nth-child(5) > span:nth-child(2)::after { content: "笔记"; }
+
+.p11-zh80 .breadcrumb strong {
+  font-size: 0;
+}
+
+.p11-zh80 .breadcrumb strong::after {
+  font-size: 11px;
+}
+
+body[data-p11-section="today"] .breadcrumb strong::after { content: "今日"; }
+body[data-p11-section="vocabulary"] .breadcrumb strong::after { content: "词库"; }
+body[data-p11-section="review"] .breadcrumb strong::after { content: "双向复习"; }
+body[data-p11-section="speaking"] .breadcrumb strong::after { content: "开口练习"; }
+body[data-p11-section="notes"] .breadcrumb strong::after { content: "笔记"; }
+
+.p11-zh80 .eyebrow {
+  font-size: 0;
+  letter-spacing: 0;
+}
+
+.p11-zh80 .eyebrow::after {
+  content: "今日 · 个人英语学习闭环";
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .12em;
+}
+
+.p11-zh80 .hero-note {
+  font-size: 0;
+}
+
+.p11-zh80 .hero-note::after {
+  content: "中文负责解释，英文负责学习与输出";
+  font-size: 11px;
+}
+
+.p11-zh80 .card-kicker,
+.p11-zh80 .muted-meta,
+.p11-zh80 .plan-time,
+.p11-zh80 .stat-card small {
+  display: none;
+}
+
+.p11-zh80 .metrics-grid .stat-card span {
+  font-size: 0;
+}
+
+.p11-zh80 .metrics-grid .stat-card span::after {
+  font-size: 10px;
+  line-height: 1.35;
+}
+
+.p11-zh80 .metrics-grid .stat-card:nth-child(1) span::after { content: "理解待复习"; }
+.p11-zh80 .metrics-grid .stat-card:nth-child(2) span::after { content: "输出待复习"; }
+.p11-zh80 .metrics-grid .stat-card:nth-child(3) span::after { content: "今日开口"; }
+.p11-zh80 .metrics-grid .stat-card:nth-child(4) span::after { content: "今日复盘"; }
+
+.p11-zh80 .plan-row .plan-main strong {
+  font-size: 0;
+}
+
+.p11-zh80 .plan-row .plan-main strong::after {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.p11-zh80 .plan-row:nth-child(1) .plan-main strong::after { content: "理解复习"; }
+.p11-zh80 .plan-row:nth-child(2) .plan-main strong::after { content: "输出复习"; }
+.p11-zh80 .plan-row:nth-child(3) .plan-main strong::after { content: "开口练习"; }
+.p11-zh80 .plan-row:nth-child(4) .plan-main strong::after { content: "今日复盘"; }
+
+.p11-zh80 #vocabulary h2,
+.p11-zh80 #speaking h2,
+.p11-zh80 #notes h2 {
+  font-size: 0;
+}
+
+.p11-zh80 #vocabulary h2::after,
+.p11-zh80 #speaking h2::after,
+.p11-zh80 #notes h2::after {
+  font-size: 22px;
+}
+
+.p11-zh80 #vocabulary h2::after { content: "词汇与表达"; }
+.p11-zh80 #speaking h2::after { content: "开口练习"; }
+.p11-zh80 #notes h2::after { content: "今日复盘"; }
+
+.p11-zh80 .track-switch button span {
+  font-size: 0;
+}
+
+.p11-zh80 .track-switch button span::after {
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.p11-zh80 .track-switch button:nth-child(1) span::after { content: "理解复习"; }
+.p11-zh80 .track-switch button:nth-child(2) span::after { content: "输出复习"; }
+.p11-zh80 .track-switch button small { display: none; }
+
+.p11-zh80 .review-card-top .word-index {
+  display: none;
+}
+
+.p11-zh80 .intent-label,
+.p11-zh80 .answer-label,
+.p11-zh80 .example-answer > span,
+.p11-zh80 .collocations > span,
+.p11-zh80 .rating-row > span {
+  font-size: 0;
+}
+
+.p11-zh80 .intent-label::after { content: "中文意图"; font-size: 10px; }
+.p11-zh80 .answer-label::after { content: "目标表达"; font-size: 9px; }
+.p11-zh80 .example-answer > span::after { content: "例句"; font-size: 9px; }
+.p11-zh80 .collocations > span::after { content: "常用搭配"; font-size: 9px; }
+.p11-zh80 .rating-row > span::after { content: "这条掌握得怎样？"; font-size: 10px; }
+
+.p11-zh80 .reveal-button {
+  font-size: 0;
+}
+
+.p11-zh80 .reveal-button::before {
+  content: "查看答案";
+  font-size: 11px;
+}
+
+.p11-zh80 .reveal-button > span {
+  font-size: 13px;
+}
+
+.p11-zh80 .rating-row button {
+  font-size: 0;
+}
+
+.p11-zh80 .rating-row button::after {
+  font-size: 10px;
+}
+
+.p11-zh80 .rating-row button:nth-of-type(1)::after { content: "忘了"; }
+.p11-zh80 .rating-row button:nth-of-type(2)::after { content: "有点吃力"; }
+.p11-zh80 .rating-row button:nth-of-type(3)::after { content: "记住了"; }
+.p11-zh80 .rating-row button:nth-of-type(4)::after { content: "很熟"; }
+
+.p11-zh80 .queue-tip strong {
+  font-size: 0;
+}
+
+.p11-zh80 .queue-tip strong::after {
+  content: "复习原则";
+  font-size: 11px;
+}
+
+.p11-zh80 .sign-in-link {
+  font-size: 0;
+}
+
+.p11-zh80 .sign-in-link::after {
+  content: "使用 ChatGPT 登录 ↗";
+  font-size: 10px;
+}
+
+.p11-zh80 .loading-banner {
+  font-size: 0;
+}
+
+.p11-zh80 .loading-banner::after {
+  content: "正在加载你的学习空间…";
+  font-size: 11px;
+}
+
+/* ---------- Desktop contextual rail ---------- */
+
+.p11-sidebar-toggle {
+  position: fixed;
+  top: 88px;
+  left: 228px;
+  z-index: 12;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 9px;
+  border: 1px solid rgba(255,255,255,.16);
+  border-radius: 999px;
+  background: #304656;
+  color: #f9f6ef;
+  box-shadow: 0 7px 18px rgba(31,46,59,.16);
+  font-size: 10px;
+}
+
+.p11-sidebar-toggle span {
+  font-size: 17px;
+  line-height: 1;
+}
+
+.p11-sidebar-toggle b {
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.p11-sidebar-collapsed .sidebar {
+  width: 72px;
+  padding: 26px 10px 20px;
+}
+
+.p11-sidebar-collapsed .main-column {
+  width: calc(100% - 72px);
+  margin-left: 72px;
+}
+
+.p11-sidebar-collapsed .p11-sidebar-toggle {
+  left: 50px;
+}
+
+.p11-sidebar-collapsed .brand-lockup {
+  justify-content: center;
+}
+
+.p11-sidebar-collapsed .brand-lockup > div:last-child,
+.p11-sidebar-collapsed .sidebar-label,
+.p11-sidebar-collapsed .side-quote,
+.p11-sidebar-collapsed .profile-chip > div:not(.avatar),
+.p11-sidebar-collapsed .profile-chip .profile-link {
+  display: none;
+}
+
+.p11-sidebar-collapsed .side-nav {
+  margin-top: 62px;
+}
+
+.p11-sidebar-collapsed .nav-item {
+  justify-content: center;
+  gap: 0;
+  min-height: 45px;
+  padding: 10px 6px;
+}
+
+.p11-sidebar-collapsed .nav-item > span:nth-child(2) {
+  display: none;
+}
+
+.p11-sidebar-collapsed .nav-icon {
+  width: auto;
+  font-size: 18px;
+}
+
+.p11-sidebar-collapsed .nav-count {
+  position: absolute;
+  top: 2px;
+  right: 1px;
+  min-width: 18px;
+  padding: 2px 4px;
+  font-size: 8px;
+}
+
+.p11-sidebar-collapsed .profile-chip {
+  justify-content: center;
+  padding-right: 0;
+  padding-left: 0;
+}
+
+/* ---------- Mobile drawer ---------- */
+
+.p11-mobile-menu,
+.p11-nav-backdrop {
+  display: none;
+}
+
+@media (max-width: 800px) {
+  body.p11-mobile-nav-open {
+    overflow: hidden;
+  }
+
+  .p11-sidebar-toggle {
+    display: none;
+  }
+
+  .p11-mobile-menu {
+    position: fixed;
+    top: 17px;
+    left: 14px;
+    z-index: 30;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 34px;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: #fff;
+    color: var(--navy);
+    box-shadow: 0 7px 18px rgba(31,46,59,.08);
+  }
+
+  .p11-mobile-menu span {
+    font-size: 16px;
+    line-height: 1;
+  }
+
+  .p11-mobile-menu b {
+    font-size: 10px;
+    font-weight: 700;
+  }
+
+  .p11-nav-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    display: block;
+    border: 0;
+    background: rgba(19, 29, 37, .38);
+  }
+
+  .sidebar,
+  .p11-sidebar-collapsed .sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 25;
+    display: flex;
+    width: min(84vw, 300px);
+    padding: 34px 22px 24px;
+    transform: translateX(-105%);
+    box-shadow: 16px 0 40px rgba(20,31,40,.18);
+  }
+
+  .p11-mobile-nav-open .sidebar {
+    transform: translateX(0);
+  }
+
+  .p11-sidebar-collapsed .main-column {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .p11-sidebar-collapsed .brand-lockup {
+    justify-content: flex-start;
+  }
+
+  .p11-sidebar-collapsed .brand-lockup > div:last-child,
+  .p11-sidebar-collapsed .sidebar-label,
+  .p11-sidebar-collapsed .side-quote,
+  .p11-sidebar-collapsed .profile-chip > div:not(.avatar) {
+    display: block;
+  }
+
+  .p11-sidebar-collapsed .profile-chip .profile-link {
+    display: inline;
+  }
+
+  .p11-sidebar-collapsed .side-nav {
+    margin-top: 0;
+  }
+
+  .p11-sidebar-collapsed .nav-item {
+    justify-content: flex-start;
+    gap: 12px;
+    min-height: auto;
+    padding: 12px 13px;
+  }
+
+  .p11-sidebar-collapsed .nav-item > span:nth-child(2) {
+    display: inline-block;
+  }
+
+  .p11-sidebar-collapsed .nav-icon {
+    width: 19px;
+    font-size: 17px;
+  }
+
+  .p11-sidebar-collapsed .nav-count {
+    position: static;
+    margin-left: auto;
+    min-width: 25px;
+    padding: 3px 6px;
+    font-size: 10px;
+  }
+
+  .p11-sidebar-collapsed .profile-chip {
+    justify-content: flex-start;
+    padding: 13px 10px 0;
+  }
+
+  .topbar {
+    padding-left: 68px;
+  }
+
+  .mobile-brand {
+    margin-right: auto;
+  }
+
+  .p11-zh80 .hero-actions {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
+@media (max-width: 480px) {
+  .p11-mobile-menu {
+    left: 10px;
+    padding: 0 8px;
+  }
+
+  .topbar {
+    padding-left: 58px;
+  }
+
+  .p11-mobile-menu b {
+    display: none;
+  }
+
+  .p11-zh80 #vocabulary h2::after,
+  .p11-zh80 #speaking h2::after,
+  .p11-zh80 #notes h2::after {
+    font-size: 20px;
+  }
+}
