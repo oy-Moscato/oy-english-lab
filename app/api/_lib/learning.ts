@@ -11,6 +11,7 @@ import {
 
 export const scaffoldModes = ["zh-heavy", "bilingual", "english-first"] as const;
 export type ScaffoldMode = (typeof scaffoldModes)[number];
+export const DEFAULT_SCAFFOLD_MODE: ScaffoldMode = "zh-heavy";
 export const speechLocales = ["en-US", "en-GB"] as const;
 
 export const starterItems = [
@@ -160,7 +161,7 @@ export async function ensureUserWorkspace(userKey: string) {
     .where(eq(userPreferences.userKey, userKey))
     .limit(1);
   if (preferences.length === 0) {
-    await db.insert(userPreferences).values({ userKey, scaffoldMode: "bilingual", speechLocale: "en-US" }).onConflictDoNothing();
+    await db.insert(userPreferences).values({ userKey, scaffoldMode: DEFAULT_SCAFFOLD_MODE, speechLocale: "en-US" }).onConflictDoNothing();
   }
 }
 
@@ -216,7 +217,7 @@ export async function getUserPreferences(userKey: string) {
     .from(userPreferences)
     .where(eq(userPreferences.userKey, userKey))
     .limit(1);
-  return preferences ?? { userKey, scaffoldMode: "bilingual", speechLocale: "en-US", updatedAt: new Date().toISOString() };
+  return preferences ?? { userKey, scaffoldMode: DEFAULT_SCAFFOLD_MODE, speechLocale: "en-US", updatedAt: new Date().toISOString() };
 }
 
 export function todayKey(date = new Date()) {
