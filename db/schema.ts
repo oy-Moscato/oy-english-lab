@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { index, integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 export const vocabularyItems = sqliteTable(
   "vocabulary_items",
@@ -109,6 +109,66 @@ export const reflections = sqliteTable(
     userDateIdx: index("reflections_user_date_idx").on(
       table.userKey,
       table.dateKey,
+    ),
+  }),
+);
+
+export const examSnapshots = sqliteTable(
+  "exam_snapshots",
+  {
+    id: text("id").primaryKey(),
+    userKey: text("user_key").notNull(),
+    examType: text("exam_type").notNull(),
+    examDate: text("exam_date"),
+    totalScore: real("total_score").notNull(),
+    listeningScore: real("listening_score").notNull(),
+    readingScore: real("reading_score").notNull(),
+    writingTranslationScore: real("writing_translation_score").notNull(),
+    sourceType: text("source_type").notNull().default("manual"),
+    createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (table) => ({
+    userCreatedIdx: index("exam_snapshots_user_created_idx").on(
+      table.userKey,
+      table.createdAt,
+    ),
+  }),
+);
+
+export const readingSessions = sqliteTable(
+  "reading_sessions",
+  {
+    id: text("id").primaryKey(),
+    userKey: text("user_key").notNull(),
+    passageId: text("passage_id").notNull(),
+    startedAt: text("started_at").notNull(),
+    completedAt: text("completed_at").notNull(),
+    durationMs: integer("duration_ms").notNull(),
+    mainIdeaOptionId: text("main_idea_option_id").notNull(),
+    mainIdeaCorrect: integer("main_idea_correct", { mode: "boolean" }).notNull(),
+    mainIdeaDurationMs: integer("main_idea_duration_ms").notNull(),
+    evidenceSentenceId: text("evidence_sentence_id").notNull(),
+    evidenceCorrect: integer("evidence_correct", { mode: "boolean" }).notNull(),
+    evidenceDurationMs: integer("evidence_duration_ms").notNull(),
+    sentenceOptionId: text("sentence_option_id").notNull(),
+    sentenceAnalysisCorrect: integer("sentence_analysis_correct", { mode: "boolean" }).notNull(),
+    sentenceDurationMs: integer("sentence_duration_ms").notNull(),
+    hintUsageJson: text("hint_usage_json").notNull().default("{}"),
+    hintCount: integer("hint_count").notNull().default(0),
+    errorTagsJson: text("error_tags_json").notNull().default("[]"),
+    vocabularySelectedJson: text("vocabulary_selected_json").notNull().default("[]"),
+    secondPassOptionId: text("second_pass_option_id").notNull(),
+    secondPassCorrect: integer("second_pass_correct", { mode: "boolean" }).notNull(),
+    createdAt: text("created_at").notNull().default(sql`CURRENT_TIMESTAMP`),
+  },
+  (table) => ({
+    userCompletedIdx: index("reading_sessions_user_completed_idx").on(
+      table.userKey,
+      table.completedAt,
+    ),
+    userPassageIdx: index("reading_sessions_user_passage_idx").on(
+      table.userKey,
+      table.passageId,
     ),
   }),
 );

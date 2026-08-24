@@ -80,6 +80,45 @@ const schemaStatements = [
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
   `CREATE INDEX IF NOT EXISTS reflections_user_date_idx ON reflections(user_key, date_key)`,
+  `CREATE TABLE IF NOT EXISTS exam_snapshots (
+    id TEXT PRIMARY KEY NOT NULL,
+    user_key TEXT NOT NULL,
+    exam_type TEXT NOT NULL,
+    exam_date TEXT,
+    total_score REAL NOT NULL,
+    listening_score REAL NOT NULL,
+    reading_score REAL NOT NULL,
+    writing_translation_score REAL NOT NULL,
+    source_type TEXT NOT NULL DEFAULT 'manual',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE INDEX IF NOT EXISTS exam_snapshots_user_created_idx ON exam_snapshots(user_key, created_at)`,
+  `CREATE TABLE IF NOT EXISTS reading_sessions (
+    id TEXT PRIMARY KEY NOT NULL,
+    user_key TEXT NOT NULL,
+    passage_id TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    completed_at TEXT NOT NULL,
+    duration_ms INTEGER NOT NULL,
+    main_idea_option_id TEXT NOT NULL,
+    main_idea_correct INTEGER NOT NULL,
+    main_idea_duration_ms INTEGER NOT NULL,
+    evidence_sentence_id TEXT NOT NULL,
+    evidence_correct INTEGER NOT NULL,
+    evidence_duration_ms INTEGER NOT NULL,
+    sentence_option_id TEXT NOT NULL,
+    sentence_analysis_correct INTEGER NOT NULL,
+    sentence_duration_ms INTEGER NOT NULL,
+    hint_usage_json TEXT NOT NULL DEFAULT '{}',
+    hint_count INTEGER NOT NULL DEFAULT 0,
+    error_tags_json TEXT NOT NULL DEFAULT '[]',
+    vocabulary_selected_json TEXT NOT NULL DEFAULT '[]',
+    second_pass_option_id TEXT NOT NULL,
+    second_pass_correct INTEGER NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE INDEX IF NOT EXISTS reading_sessions_user_completed_idx ON reading_sessions(user_key, completed_at)`,
+  `CREATE INDEX IF NOT EXISTS reading_sessions_user_passage_idx ON reading_sessions(user_key, passage_id)`,
 ];
 
 export async function ensureDatabase() {

@@ -2,10 +2,10 @@
 
 import { useEffect, useState } from "react";
 
-const SECTION_IDS = ["today", "vocabulary", "review", "speaking", "notes"] as const;
+const SECTION_IDS = ["today", "reading", "vocabulary", "review", "speaking", "notes"] as const;
 type SectionId = (typeof SECTION_IDS)[number];
 
-const FOCUS_SECTIONS = new Set<SectionId>(["review", "speaking"]);
+const FOCUS_SECTIONS = new Set<SectionId>(["reading", "review", "speaking"]);
 const SESSION_NAV_KEY = "oy-english-p11-nav-mode";
 
 function isSectionId(value: string): value is SectionId {
@@ -22,10 +22,12 @@ export default function P11ShellController() {
     document.body.classList.add("p11-zh80");
 
     const stored = window.sessionStorage.getItem(SESSION_NAV_KEY);
-    if (stored === "collapsed" || stored === "expanded") {
-      setCollapsed(stored === "collapsed");
-      setManualOverride(true);
-    }
+    const restoreTimer = window.setTimeout(() => {
+      if (stored === "collapsed" || stored === "expanded") {
+        setCollapsed(stored === "collapsed");
+        setManualOverride(true);
+      }
+    }, 0);
 
     return () => {
       document.body.classList.remove(
@@ -34,6 +36,7 @@ export default function P11ShellController() {
         "p11-mobile-nav-open",
       );
       delete document.body.dataset.p11Section;
+      window.clearTimeout(restoreTimer);
     };
   }, []);
 
