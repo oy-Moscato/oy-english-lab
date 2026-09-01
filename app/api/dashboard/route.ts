@@ -1,6 +1,13 @@
-import { and, eq, gte } from "drizzle-orm";
+import { and, desc, eq, gte } from "drizzle-orm";
 import { getDb } from "../../../db";
-import { reflections, reviewEvents, speakingSessions } from "../../../db/schema";
+import {
+  examSnapshots,
+  readingSessions,
+  reflections,
+  reviewEvents,
+  speakingSessions,
+} from "../../../db/schema";
+import { computeLearningFocus } from "../../../lib/adaptive-priority";
 import {
   demoItems,
   getCurrentUser,
@@ -11,6 +18,15 @@ import {
 } from "../_lib/learning";
 
 export const dynamic = "force-dynamic";
+
+function parseStringArray(value: string) {
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : [];
+  } catch {
+    return [];
+  }
+}
 
 export async function GET() {
   const current = await getCurrentUser();
@@ -28,6 +44,8 @@ export async function GET() {
         reflectionComplete: false,
         activityDays: [],
       },
+      focus: computeLearningFocus(null, []),
+      latestSnapshot: null,
     });
   }
 
@@ -42,10 +60,12 @@ export async function GET() {
     weekStartDate.setUTCDate(weekStartDate.getUTCDate() - 6);
     const weekStart = weekStartDate.toISOString();
 
-    const [events, sessions, savedReflections] = await Promise.all([
+    const [events, sessions, savedReflections, snapshots, readingHistory] = await Promise.all([
       db.select().from(reviewEvents).where(and(eq(reviewEvents.userKey, current.userKey), gte(reviewEvents.reviewedAt, weekStart))),
       db.select().from(speakingSessions).where(and(eq(speakingSessions.userKey, current.userKey), gte(speakingSessions.completedAt, weekStart))),
       db.select().from(reflections).where(and(eq(reflections.userKey, current.userKey), gte(reflections.updatedAt, weekStart))),
+      db.select().from(examSnapshots).where(eq(examSnapshots.userKey, current.userKey)).orderBy(desc(examSnapshots.createdAt)).limit(1),
+      db.select().from(readingSessions).where(eq(readingSessions.userKey, current.userKey)).orderBy(desc(readingSessions.completedAt)).limit(8),
     ]);
 
     const items = rows.map(serializeVocabularyItem);
@@ -53,6 +73,18 @@ export async function GET() {
     events.forEach((event) => activityDays.add(event.reviewedAt.slice(0, 10)));
     sessions.forEach((session) => activityDays.add(session.completedAt.slice(0, 10)));
     savedReflections.forEach((reflection) => activityDays.add(reflection.updatedAt.slice(0, 10)));
+    readingHistory.forEach((session) => activityDays.add(session.completedAt.slice(0, 10)));
+    const latestSnapshot = snapshots[0] ?? null;
+    const focus = computeLearningFocus(latestSnapshot, readingHistory.map((session) => ({
+      mainIdeaCorrect: session.mainIdeaCorrect,
+      evidenceCorrect: session.evidenceCorrect,
+      sentenceAnalysisCorrect: session.sentenceAnalysisCorrect,
+      secondPassCorrect: session.secondPassCorrect,
+      durationMs: session.durationMs,
+      hintCount: session.hintCount,
+      errorTags: parseStringArray(session.errorTagsJson),
+      completedAt: session.completedAt,
+    })));
 
     return Response.json({
       authenticated: true,
@@ -70,6 +102,8 @@ export async function GET() {
         reflectionComplete: savedReflections.some((reflection) => reflection.dateKey === todayKey()),
         activityDays: [...activityDays].sort(),
       },
+      focus,
+      latestSnapshot,
     });
   } catch (error) {
     return Response.json(

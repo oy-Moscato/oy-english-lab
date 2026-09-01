@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import "./p11-overrides.css";
+import "./p2-overrides.css";
 import P11ShellController from "./p11-shell-controller";
 
 export const metadata: Metadata = {

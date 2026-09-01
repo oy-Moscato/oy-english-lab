@@ -32,10 +32,11 @@
 }
 
 .p11-zh80 .side-nav .nav-item:nth-child(1) > span:nth-child(2)::after { content: "今日"; }
-.p11-zh80 .side-nav .nav-item:nth-child(2) > span:nth-child(2)::after { content: "词库"; }
-.p11-zh80 .side-nav .nav-item:nth-child(3) > span:nth-child(2)::after { content: "双向复习"; }
-.p11-zh80 .side-nav .nav-item:nth-child(4) > span:nth-child(2)::after { content: "开口练习"; }
-.p11-zh80 .side-nav .nav-item:nth-child(5) > span:nth-child(2)::after { content: "笔记"; }
+.p11-zh80 .side-nav .nav-item:nth-child(2) > span:nth-child(2)::after { content: "短阅读"; }
+.p11-zh80 .side-nav .nav-item:nth-child(3) > span:nth-child(2)::after { content: "词库"; }
+.p11-zh80 .side-nav .nav-item:nth-child(4) > span:nth-child(2)::after { content: "双向复习"; }
+.p11-zh80 .side-nav .nav-item:nth-child(5) > span:nth-child(2)::after { content: "开口练习"; }
+.p11-zh80 .side-nav .nav-item:nth-child(6) > span:nth-child(2)::after { content: "笔记"; }
 
 .p11-zh80 .breadcrumb strong {
   font-size: 0;
@@ -46,6 +47,7 @@
 }
 
 body[data-p11-section="today"] .breadcrumb strong::after { content: "今日"; }
+body[data-p11-section="reading"] .breadcrumb strong::after { content: "短阅读"; }
 body[data-p11-section="vocabulary"] .breadcrumb strong::after { content: "词库"; }
 body[data-p11-section="review"] .breadcrumb strong::after { content: "双向复习"; }
 body[data-p11-section="speaking"] .breadcrumb strong::after { content: "开口练习"; }

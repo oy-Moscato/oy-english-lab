@@ -1,6 +1,11 @@
 "use client";
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
+import {
+  DiagnosticSnapshotPanel,
+  LearningFocusCard,
+  ReadingMicroLoop,
+} from "./p2-learning-loop";
 
 type ReviewMode = "recognition" | "production";
 type ReviewRating = "again" | "hard" | "good" | "easy";
@@ -43,6 +48,38 @@ type DashboardData = {
   preferences: { scaffoldMode: ScaffoldMode; speechLocale: string };
   items: VocabularyItem[];
   metrics: Metrics;
+  focus: {
+    domain: "reading";
+    title: string;
+    reason: string;
+    nextAction: string;
+    statuses: { reading: string; listening: string; writingTranslation: string };
+    evidenceSummary: {
+      sampleCount: number;
+      mainIdeaCorrect: number;
+      evidenceCorrect: number;
+      sentenceCorrect: number;
+      medianDurationMs: number | null;
+      insufficient: boolean;
+    };
+    prior: {
+      source: "saved_snapshot" | "provided_initial_prior";
+      examType: string;
+      listeningRate: number;
+      readingRate: number;
+      writingTranslationRate: number;
+    };
+  };
+  latestSnapshot: {
+    id: string;
+    examType: string;
+    examDate: string | null;
+    totalScore: number;
+    listeningScore: number;
+    readingScore: number;
+    writingTranslationScore: number;
+    createdAt: string;
+  } | null;
 };
 
 type SpeakingPrompt = {
@@ -75,6 +112,7 @@ const EMPTY_ITEMS: VocabularyItem[] = [];
 
 const navItems = [
   { label: "今日 Today", target: "today", icon: "⌂" },
+  { label: "短阅读 Reading", target: "reading", icon: "R" },
   { label: "词库 Vocabulary", target: "vocabulary", icon: "◈" },
   { label: "双向复习 Review", target: "review", icon: "◒" },
   { label: "开口 Speaking", target: "speaking", icon: "◌" },
@@ -138,8 +176,6 @@ export default function Home() {
   const showExtraScaffold = scaffoldMode === "zh-heavy" || scaffoldMode === "bilingual";
   const dueItems = useMemo(() => items.filter((item) => isDue(item, reviewMode)), [items, reviewMode]);
   const reviewItem = dueItems[reviewIndex % Math.max(dueItems.length, 1)] ?? items[reviewIndex % Math.max(items.length, 1)];
-  const selectedScaffold = scaffoldOptions.find((option) => option.value === scaffoldMode) ?? scaffoldOptions[1];
-  const todayCompleteCount = Number(metrics.reviewedToday !== null && metrics.reviewedToday > 0) + Number(metrics.speakingComplete) + Number(metrics.reflectionComplete);
 
   useEffect(() => {
     const greetingTimer = window.setTimeout(() => setGreeting(getGreeting(new Date().getHours())), 0);
@@ -355,9 +391,12 @@ export default function Home() {
           {loading && <div className="loading-banner">正在加载你的学习空间 · Loading your learning workspace…</div>}
           {error && <div className="error-banner" role="alert">{error}<button type="button" onClick={() => void loadWorkspace()}>重新加载</button></div>}
 
-          <section className="hero-section" id="today"><div className="hero-copy"><p className="eyebrow">TODAY · PERSONAL ENGLISH LOOP</p><h1>{greeting}, <span>{dashboard?.user?.displayName?.split(/[ @]/)[0] ?? "oy"}.</span></h1><p className="hero-subtitle">今天不用“学很多”。先完成一次理解、一次输出，或者把一句真正想说的话说出来。</p><div className="hero-actions"><button className="primary-button hero-button" onClick={() => navigate("双向复习 Review", "review")} type="button">开始今日复习 <span>↗</span></button><span className="hero-note">English is the target · 中文是脚手架</span></div></div><div className="focus-card"><div className="focus-card-top"><div><p className="card-kicker">TODAY&apos;S LOOP · 今日闭环</p><h2>从理解走向表达</h2></div><div className="focus-icon" aria-hidden="true">✦</div></div><p className="focus-description">{selectedScaffold.description}</p><div className="focus-progress-row"><span>{dashboard?.authenticated ? `${todayCompleteCount}/3 个动作完成` : "登录后显示真实进度"}</span><strong>{dashboard?.authenticated ? `${Math.round((todayCompleteCount / 3) * 100)}%` : "—"}</strong></div><div className="progress-track"><div className="progress-fill" style={{ width: dashboard?.authenticated ? `${(todayCompleteCount / 3) * 100}%` : "0%" }} /></div><div className="focus-footer"><span>{selectedScaffold.label}</span><span className="green-status"><i /> {dashboard?.authenticated ? "真实数据" : "未登录演示"}</span></div></div></section>
+          <section className="hero-section" id="today"><div className="hero-copy"><p className="eyebrow">TODAY · PERSONAL ENGLISH LOOP</p><h1>{greeting}, <span>{dashboard?.user?.displayName?.split(/[ @]/)[0] ?? "oy"}.</span></h1><p className="hero-subtitle">今天先做最值得验证的一小步：一段短阅读、一次证据定位，再回到理解与输出复习。</p><div className="hero-actions"><button className="primary-button hero-button" onClick={() => navigate("短阅读 Reading", "reading")} type="button">开始短阅读 <span>↗</span></button><span className="hero-note">English is the target · 中文是脚手架</span></div></div><LearningFocusCard authenticated={Boolean(dashboard?.authenticated)} focus={dashboard?.focus ?? null} onStart={() => navigate("短阅读 Reading", "reading")} /></section>
 
           <section className="metrics-grid" aria-label="真实学习指标"><MetricCard icon="↔" value={metrics.recognitionDue === null ? "—" : String(metrics.recognitionDue)} label="理解待复习 · Recognition due" accent="coral" helper={dashboard?.authenticated ? "English → meaning / usage" : "登录后同步"} /><MetricCard icon="→" value={metrics.productionDue === null ? "—" : String(metrics.productionDue)} label="输出待复习 · Production due" accent="blue" helper={dashboard?.authenticated ? "中文意图 → English" : "登录后同步"} /><MetricCard icon="◌" value={metrics.speakingComplete ? "✓" : "—"} label="今日开口 · Speaking" accent="green" helper={metrics.speakingComplete ? "已完成一次情景练习" : "还没有完成记录"} /><MetricCard icon="✎" value={metrics.reflectionComplete ? "✓" : "—"} label="今日复盘 · Reflection" accent="gold" helper={metrics.reflectionComplete ? "今日笔记已保存" : "写一句就够"} /></section>
+
+          <DiagnosticSnapshotPanel authenticated={Boolean(dashboard?.authenticated)} latestSnapshot={dashboard?.latestSnapshot ?? null} onSaved={loadWorkspace} />
+          <ReadingMicroLoop authenticated={Boolean(dashboard?.authenticated)} onCompleted={loadWorkspace} />
 
           <section className="section-grid plan-grid"><div className="panel plan-panel"><div className="section-heading"><div><p className="card-kicker">THE LOOP · 学习闭环</p><h2>今天的四个入口</h2></div><span className="muted-meta">real activity only</span></div><div className="plan-list"><button className="plan-row" onClick={() => { selectReviewMode("recognition"); navigate("双向复习 Review", "review"); }} type="button"><span className="plan-number">01</span><span className="plan-main"><strong>理解 · Recognition</strong><small>先看英语，再抓住中文义和使用场景</small></span><span className="plan-time">English → meaning</span><span className="plan-state">→</span></button><button className="plan-row" onClick={() => { selectReviewMode("production"); navigate("双向复习 Review", "review"); }} type="button"><span className="plan-number">02</span><span className="plan-main"><strong>输出 · Production</strong><small>先根据中文意图说英语，答案之后再看</small></span><span className="plan-time">intent → English</span><span className="plan-state">→</span></button><button className="plan-row" onClick={() => navigate("开口 Speaking", "speaking")} type="button"><span className="plan-number">03</span><span className="plan-main"><strong>开口 · Speaking</strong><small>在一个小情景里完成真实英语表达</small></span><span className="plan-time">scenario</span><span className="plan-state">→</span></button><button className="plan-row" onClick={() => navigate("笔记 Notes", "notes")} type="button"><span className="plan-number">04</span><span className="plan-main"><strong>复盘 · Reflection</strong><small>记录今天真正想表达的一句话</small></span><span className="plan-time">one sentence</span><span className="plan-state">→</span></button></div></div><div className="panel week-panel"><div className="section-heading"><div><p className="card-kicker">CONSISTENCY · 连续性</p><h2>这周的真实活动</h2></div><span className="streak-badge">不制造 streak</span></div><div className="week-chart" aria-label="过去七天的学习活动"><WeekDots activityDays={metrics.activityDays} /></div><div className="week-summary"><strong>{dashboard?.authenticated ? `${metrics.activityDays.length} / 7 天有记录` : "— / 7 天"}</strong><span>{dashboard?.authenticated ? "记录行为，不猜测状态" : "登录后显示"}</span></div><div className="week-progress"><span style={{ width: dashboard?.authenticated ? `${Math.min(100, (metrics.activityDays.length / 7) * 100)}%` : "0%" }} /></div></div></section>
 
@@ -369,7 +408,7 @@ export default function Home() {
 
           <section className="section-heading section-heading-wide" id="notes"><div><p className="card-kicker">FOCUS · 复盘</p><h2>写一句今天真正想表达的话</h2></div><span className="muted-meta">Private learner note · 私人学习记录</span></section><section className="panel notes-panel"><div className="notes-prompt"><span className="prompt-number">04</span><div><p className="card-kicker">TINY REFLECTION · 一句话复盘</p><h3>What do you want to be able to express more clearly?</h3><p>可以先写不完整的英语，再把它变成下一次复习的材料。</p></div></div><div className="notes-editor"><textarea value={note} onChange={(event) => setNote(event.target.value)} placeholder="Today I want to say…" aria-label="Today&apos;s English reflection" /><div className="notes-actions"><span>{dashboard?.authenticated ? `${note.length} characters · 今日会保存到云端` : "登录后跨设备保存"}</span><button className="primary-button" disabled={busy} onClick={() => void saveNote()} type="button">{noteSaved ? "Saved ✓" : "保存复盘 · Save"}</button></div></div></section>
 
-          <footer className="page-footer"><span>Oy English Lab · P1 bilingual loop</span><span>English is the target · 中文是脚手架</span><span>{dashboard?.authenticated ? "cloud-synced" : "sign in to sync"}</span></footer>
+          <footer className="page-footer"><span>Oy English Lab · P2 reading-first loop</span><span>英文负责学习目标 · 中文负责理解脚手架</span><span>{dashboard?.authenticated ? "cloud-synced" : "sign in to sync"}</span></footer>
         </div>
       </div>
       {toast && <div className="toast" role="status"><span>✦</span>{toast}</div>}
