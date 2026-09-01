@@ -14,6 +14,11 @@ export type ScaffoldMode = (typeof scaffoldModes)[number];
 export const DEFAULT_SCAFFOLD_MODE: ScaffoldMode = "zh-heavy";
 export const speechLocales = ["en-US", "en-GB"] as const;
 
+// Cloudflare D1 rejects statements with more than 100 bound parameters.
+// Keep this local to the seeding path so future starter fields cannot silently
+// turn the initial workspace insert into an oversized statement again.
+export const D1_MAX_BOUND_PARAMETERS = 100;
+
 export const starterItems = [
   {
     id: "starter-deliberate",
@@ -109,6 +114,52 @@ export const demoItems = starterItems.map((item, index) => ({
   collocations: JSON.parse(item.collocationsJson) as string[],
 }));
 
+export async function starterItemId(userKey: string, starterId: string) {
+  const input = new TextEncoder().encode(`${userKey}\u0000${starterId}`);
+  const digest = await crypto.subtle.digest("SHA-256", input);
+  const fingerprint = Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+  return `starter-${fingerprint.slice(0, 32)}`;
+}
+
+export async function buildStarterRows(userKey: string, now: string) {
+  return Promise.all(
+    starterItems.map(async (item) => ({
+      ...item,
+      id: await starterItemId(userKey, item.id),
+      userKey,
+      notes: "",
+      reviewStage: 0,
+      nextReviewAt: now,
+      recognitionStage: 0,
+      recognitionNextReviewAt: now,
+      productionStage: 0,
+      productionNextReviewAt: now,
+      createdAt: now,
+      updatedAt: now,
+    })),
+  );
+}
+
+export function chunkRowsByBoundParameterLimit<T extends Record<string, unknown>>(
+  rows: T[],
+  limit = D1_MAX_BOUND_PARAMETERS,
+) {
+  if (rows.length === 0) return [];
+  const parametersPerRow = Object.keys(rows[0]).length;
+  if (parametersPerRow === 0 || parametersPerRow > limit) {
+    throw new Error("A starter vocabulary row exceeds the D1 bound-parameter limit.");
+  }
+
+  const rowsPerStatement = Math.max(1, Math.floor(limit / parametersPerRow));
+  const chunks: T[][] = [];
+  for (let index = 0; index < rows.length; index += rowsPerStatement) {
+    chunks.push(rows.slice(index, index + rowsPerStatement));
+  }
+  return chunks;
+}
+
 export type CurrentUser = {
   user: ChatGPTUser;
   userKey: string;
@@ -130,37 +181,17 @@ export function unauthorizedResponse() {
 export async function ensureUserWorkspace(userKey: string) {
   await ensureDatabase();
   const db = getDb();
-  const existing = await db
-    .select({ id: vocabularyItems.id })
-    .from(vocabularyItems)
-    .where(eq(vocabularyItems.userKey, userKey))
-    .limit(1);
-
-  if (existing.length === 0) {
-    const now = new Date().toISOString();
-    await db.insert(vocabularyItems).values(
-      starterItems.map((item) => ({
-        ...item,
-        userKey,
-        notes: "",
-        reviewStage: 0,
-        nextReviewAt: now,
-        recognitionStage: 0,
-        recognitionNextReviewAt: now,
-        productionStage: 0,
-        productionNextReviewAt: now,
-        createdAt: now,
-        updatedAt: now,
-      })),
-    ).onConflictDoNothing();
-  }
-
   const preferences = await db
     .select({ userKey: userPreferences.userKey })
     .from(userPreferences)
     .where(eq(userPreferences.userKey, userKey))
     .limit(1);
+
   if (preferences.length === 0) {
+    const rows = await buildStarterRows(userKey, new Date().toISOString());
+    for (const chunk of chunkRowsByBoundParameterLimit(rows)) {
+      await db.insert(vocabularyItems).values(chunk).onConflictDoNothing();
+    }
     await db.insert(userPreferences).values({ userKey, scaffoldMode: DEFAULT_SCAFFOLD_MODE, speechLocale: "en-US" }).onConflictDoNothing();
   }
 }
